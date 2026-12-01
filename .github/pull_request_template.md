@@ -1,30 +1,33 @@
-## Pull Request Description
+## Summary
 
-<!-- Please include a summary of the changes and which issue is fixed. -->
+<!-- Briefly describe what changed and why. -->
 
-Fixes # (issue)
+## Related Issue
+
+<!-- Link the issue this PR addresses (e.g., Fixes #123, Closes #456). Remove if not applicable. -->
+
+Fixes #
 
 ## Type of Change
 
-<!-- Please delete options that are not relevant. -->
+<!-- Mark all that apply with an "x". -->
 
-- [ ] Bug fix (non-breaking change which fixes an issue)
-- [ ] New feature (non-breaking change which adds functionality)
-- [ ] Breaking change (fix or feature that would cause existing functionality to not work as expected)
+- [ ] Bug fix (non-breaking change that fixes an issue)
+- [ ] New feature (non-breaking change that adds functionality)
+- [ ] Breaking change (fix or feature that changes existing behavior)
+- [ ] Refactor / maintenance (no functional change)
 - [ ] Documentation update
 
-## How Has This Been Tested?
+## How It Was Tested
 
-<!-- Please describe the tests that you ran to verify your changes. -->
+<!-- Describe the tests, commands, or manual verification you ran and their results. -->
 
-- [ ] Test A
-- [ ] Test B
+- Command(s) run:
+- Environment / notes:
 
-## Checklist:
+## Checklist
 
-- [ ] My code follows the style guidelines of this project
-- [ ] I have performed a self-review of my own code
-- [ ] I have made corresponding changes to the documentation
-- [ ] My changes generate no new warnings
-- [ ] I have added tests that prove my fix is effective or that my feature works
-- [ ] New and existing unit tests pass locally with my changes
+- [ ] I have performed a self-review of my changes
+- [ ] Relevant tests and linters pass locally
+- [ ] Documentation has been updated (if applicable)
+- [ ] No secrets, credentials, or unrelated changes are included
