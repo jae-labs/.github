@@ -41,8 +41,8 @@ Thanks for your interest in contributing to **jae-labs**! Whether you're reporti
 
 Use GitHub Issues in the relevant repository and pick the template that fits best:
 
-- **[Bug Report](.github/ISSUE_TEMPLATE/bug_report.md):** Include a clear summary, steps to reproduce, expected vs. actual behavior, and environment details (OS, architecture, version).
-- **[Feature Request](.github/ISSUE_TEMPLATE/feature_request.md):** Describe the problem you're trying to solve, your proposed solution, and any alternatives you've considered.
+- **[Bug Report](.github/ISSUE_TEMPLATE/bug_report.yml):** Include a clear summary, steps to reproduce, expected behavior, and environment details (OS, architecture, version).
+- **[Feature Request](.github/ISSUE_TEMPLATE/feature_request.yml):** Describe the problem you're trying to solve, your proposed solution, and any alternatives you've considered.
 
 ## Development & Pull Request Workflow
 
