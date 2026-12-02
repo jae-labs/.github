@@ -1,0 +1,45 @@
+name: Documentation links
+
+on:
+  pull_request:
+    paths:
+      - '**/*.md'
+      - '**/*.markdown'
+      - '.github/workflows/link-checks.yml'
+      - '.github/scripts/check-links.py'
+      - '.github/scripts/install-lychee.sh'
+  schedule:
+    - cron: '41 7 * * 2'
+
+permissions:
+  contents: read
+
+jobs:
+  local:
+    name: New broken local documentation links
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Install pinned Lychee
+        run: bash .github/scripts/install-lychee.sh
+      - name: Compare changed Markdown with the base
+        run: python3 .github/scripts/check-links.py local "$RUNNER_TEMP/lychee"
+
+  external:
+    name: Public documentation links (advisory)
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Lychee
+        run: bash .github/scripts/install-lychee.sh
+      - name: Write public-link advisory to the run summary
+        run: python3 .github/scripts/check-links.py external "$RUNNER_TEMP/lychee"
