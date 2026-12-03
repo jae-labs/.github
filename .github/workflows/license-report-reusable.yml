@@ -51,8 +51,6 @@ jobs:
           ./syft scan --config "$scratch/syft.yaml" \
             "dir:$scratch/source" -o "syft-json=$scratch/syft.json"
 
-          # jq expands its own variables; the shell must not expand them.
-          # shellcheck disable=SC2016
           jq -e --arg commit "$commit" --arg root_notice "$root_notice" '
             def labels:
               [.licenses[]? | (.spdxExpression, .value) | strings
@@ -78,7 +76,7 @@ jobs:
           {
             echo '## Dependency license inventory (advisory)'
             echo
-            printf -- '- Commit scanned: `%s`\n' "$commit"
+            printf -- '- Commit scanned: %s\n' "$commit"
             printf -- '- Root license notice file: %s\n' "$root_notice"
             printf -- '- Distinct package records detected: %s\n' "$total"
             printf -- '- Detected records without license metadata: %s\n' "$unknown"
