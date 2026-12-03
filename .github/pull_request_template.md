@@ -20,7 +20,10 @@ Fixes #
 
 ## Verification
 
-<!-- Replace the sample rows with what you actually ran. Record a skipped or unrun check and why. Link evidence or include the exact command and relevant output. -->
+<!--
+Replace the sample rows with what you actually ran. Record any skipped checks and why.
+Link evidence or include the exact command and relevant output.
+-->
 
 | Check | Environment | Result | Evidence |
 | --- | --- | --- | --- |
