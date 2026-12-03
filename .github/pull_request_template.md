@@ -18,12 +18,16 @@ Fixes #
 - [ ] Refactor / maintenance (no functional change)
 - [ ] Documentation update
 
-## How It Was Tested
+## Verification
 
-<!-- Describe the tests, commands, or manual verification you ran and their results. -->
+<!--
+Replace the sample rows with what you actually ran. Record any skipped checks and why.
+Link evidence or include the exact command and relevant output.
+-->
 
-- Command(s) run:
-- Environment / notes:
+| Check | Environment | Result | Evidence |
+| --- | --- | --- | --- |
+| [Test, lint, or manual check] | [Local, CI, or preview; versions if relevant] | [Pass, fail, or not run] | [Run link, command/output, or screenshot] |
 
 ## Checklist
 
