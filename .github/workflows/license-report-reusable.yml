@@ -1,0 +1,98 @@
+name: Reusable license report
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: License inventory (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Scan tracked source for package license metadata
+        shell: bash
+        env:
+          SYFT_CHECK_FOR_APP_UPDATE: 'false'
+        run: |
+          set -euo pipefail
+
+          scratch="$(mktemp -d "$RUNNER_TEMP/jae-license.XXXXXX")"
+          trap 'rm -rf "$scratch"' EXIT
+          report="$RUNNER_TEMP/jae-license-report"
+          mkdir -p "$scratch/source" "$report"
+          archive="syft_1.57.2_linux_amd64.tar.gz"
+          sha="ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b"
+
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            -o "$scratch/$archive" "https://github.com/anchore/syft/releases/download/v1.57.2/$archive"
+          printf '%s  %s\n' "$sha" "$scratch/$archive" | sha256sum --check
+          tar -xzf "$scratch/$archive" -C "$scratch" syft
+
+          commit="$(git rev-parse HEAD)"
+          if [ -n "$(git ls-files -- ':(top,glob,icase)license*' \
+              ':(top,glob,icase)licence*' ':(top,glob,icase)copying*')" ]; then
+            root_notice=yes
+          else
+            root_notice=no
+          fi
+
+          # Scan the tracked archive, not .git, untracked data, installed packages, or caller config.
+          git archive --format=tar HEAD | tar -xf - -C "$scratch/source"
+          printf '{}\n' > "$scratch/syft.yaml"
+          cd "$scratch"
+          ./syft scan --config "$scratch/syft.yaml" \
+            "dir:$scratch/source" -o "syft-json=$scratch/syft.json"
+
+          jq -e --arg commit "$commit" --arg root_notice "$root_notice" '
+            def labels:
+              [.licenses[]? | (.spdxExpression, .value) | strings
+                | gsub("^\\s+|\\s+$"; "")
+                | select(length > 0)
+                | select((ascii_upcase | IN("NOASSERTION", "NONE", "UNKNOWN", "UNLICENSED")) | not)]
+              | unique;
+            if (.artifacts | type) != "array" then error("Unexpected Syft output") else
+              {
+                schema_version: 1,
+                commit: $commit,
+                scope: "tracked source archive; not built artifacts or installed dependencies",
+                root_license_notice_file_present: ($root_notice == "yes"),
+                packages: ([.artifacts[] | {
+                  name, version, ecosystem: .type, licenses: labels
+                }] | unique)
+              }
+            end
+          ' "$scratch/syft.json" > "$report/licenses.json"
+
+          total="$(jq '.packages | length' "$report/licenses.json")"
+          unknown="$(jq '[.packages[] | select(.licenses | length == 0)] | length' "$report/licenses.json")"
+          {
+            echo '## Dependency license inventory (advisory)'
+            echo
+            printf -- '- Commit scanned: %s\n' "$commit"
+            printf -- '- Root license notice file: %s\n' "$root_notice"
+            printf -- '- Distinct package records detected: %s\n' "$total"
+            printf -- '- Detected records without license metadata: %s\n' "$unknown"
+            if [ "$total" -eq 0 ]; then
+              echo '- No packages recognized in this source scan. This does not establish an absence of dependencies.'
+            fi
+            echo
+            echo 'Download the license-report artifact for the package list. Empty license arrays mean no usable metadata was recognized.'
+            echo
+            echo 'Scope: Git source archive only, not a release SBOM or a clearance decision. Detection varies by ecosystem and input files; manual review is still required.'
+          } | tee "$report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload source license inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: license-report
+          path: ${{ runner.temp }}/jae-license-report/
+          if-no-files-found: error
+          retention-days: 30
