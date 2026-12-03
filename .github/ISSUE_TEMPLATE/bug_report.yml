@@ -1,12 +1,13 @@
 name: Bug Report
 description: Report a bug or unexpected behavior to help us improve
-title: "[Bug]: "
+title: "[Bug]: Example: Export fails for an empty list"
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
         Thanks for taking the time to report a bug! Please search existing issues first to avoid duplicates.
+        Replace the example title and answers with your own. Clear optional examples that do not apply.
         > **Security vulnerability?** Do not open a public issue—follow our [Security Policy](https://github.com/jae-labs/.github/blob/main/SECURITY.md) instead.
 
   - type: textarea
@@ -14,6 +15,8 @@ body:
     attributes:
       label: Description
       description: A clear and concise description of what the bug is.
+      value: |-
+        Example: Exporting a list with no items shows an error instead of creating a file.
     validations:
       required: true
 
@@ -22,9 +25,11 @@ body:
     attributes:
       label: Steps to Reproduce
       description: Minimal steps or commands needed to reproduce the behavior.
-      placeholder: |
-        1. Run '...'
-        2. Observe '...'
+      value: |-
+        Example (replace with your own steps):
+        1. Open a list with no items.
+        2. Choose Export.
+        3. Check whether a file downloads.
     validations:
       required: true
 
@@ -33,6 +38,8 @@ body:
     attributes:
       label: Expected Behavior
       description: A clear and concise description of what you expected to happen.
+      value: |-
+        Example: An empty export downloads with column headers and no data rows.
     validations:
       required: true
 
@@ -41,20 +48,40 @@ body:
     attributes:
       label: Logs or Error Output
       description: Relevant error messages, stack traces, or logs (redact any secrets).
+      value: |-
+        Example: ERROR: Export failed: no items found
+        Replace with redacted output, or clear this field.
       render: shell
 
   - type: textarea
     id: environment
     attributes:
-      label: Environment
-      description: Details about where you encountered this issue.
-      placeholder: |
-        - OS: [e.g. macOS 15, Ubuntu 24.04]
-        - Architecture: [e.g. arm64, amd64]
-        - Version / Commit: [e.g. v1.2.0]
+      label: Details
+      description: Replace the example values and delete rows that do not apply.
+      value: |-
+        | Property | Value |
+        | --- | --- |
+        | Version | v1.2.0 (example) |
+        | Commit | `abc1234` (example) |
+        | Platform | macOS 15, arm64 (example) |
+        | Last seen | 2026-01-15 14:30 UTC (example) |
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: If known, describe how often it happens and who or what is affected.
+      value: |-
+        | Field | Value |
+        | --- | --- |
+        | Affected users or workflows | Users exporting empty lists (example) |
+        | Frequency | Every attempt on v1.2.0 (example) |
+        | Also seen on | v1.1.9 (example) |
 
   - type: textarea
     id: context
     attributes:
       label: Additional Context
       description: Screenshots, workarounds, or any other helpful context.
+      value: |-
+        Example: Export works when the list contains at least one item.
