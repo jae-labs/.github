@@ -1,20 +1,20 @@
 name: Feature Request
 description: Propose a new feature or improvement
-title: "[Feature]: Example: Export multiple lists at once"
+title: "[Feature]: "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
         Thanks for suggesting an improvement! Please search existing issues and pull requests first to avoid duplicates.
-        Replace the example title and answers with your own. Clear optional examples that do not apply.
+        Write your own title and answers. Clear any optional examples that do not apply.
 
   - type: textarea
     id: problem
     attributes:
       label: Problem Statement
       description: What problem or limitation are you trying to solve?
-      value: |-
+      placeholder: |-
         Example: I have to export each list separately, which takes several minutes for a large project.
     validations:
       required: true
@@ -24,7 +24,7 @@ body:
     attributes:
       label: Proposed Solution
       description: Describe the behavior, API, or UX you'd like to see.
-      value: |-
+      placeholder: |-
         Example: Let me select multiple lists and download them in a single archive.
     validations:
       required: true
