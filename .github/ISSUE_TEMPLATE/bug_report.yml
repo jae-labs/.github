@@ -77,11 +77,12 @@ body:
         | Affected users or workflows | Users exporting empty lists (example) |
         | Frequency | Every attempt on v1.2.0 (example) |
         | Also seen on | v1.1.9 (example) |
+        | Workaround | Add an item before exporting (example) |
 
   - type: textarea
     id: context
     attributes:
       label: Additional Context
-      description: Screenshots, workarounds, or any other helpful context.
+      description: Screenshots, related issues, or any other helpful context.
       value: |-
-        Example: Export works when the list contains at least one item.
+        Example: A screenshot shows the error immediately after choosing Export.

@@ -33,9 +33,12 @@ body:
     id: alternatives
     attributes:
       label: Alternatives Considered
-      description: Any workarounds or alternative approaches you've considered.
+      description: Compare alternatives when useful. Clear this field if there is nothing to compare.
       value: |-
-        Example: Exporting one list at a time works but is slow for large projects.
+        | Option | Trade-off |
+        | --- | --- |
+        | Export one list at a time (example) | Works today, but repeats the same steps (example) |
+        | Export selected lists in one archive (example) | Saves time, but adds a selection step (example) |
 
   - type: textarea
     id: context
