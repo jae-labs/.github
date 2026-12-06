@@ -1,6 +1,7 @@
 name: CI
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   push:
     branches: [main]
 permissions:
@@ -10,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   checks:
-    name: Repository checks
+    name: CI validation
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -59,3 +60,34 @@ jobs:
             exit 0
           fi
           npx --yes --package markdownlint-cli2@0.18.1 -- markdownlint-cli2 --no-globs -- "${files[@]}"
+
+  security-delta:
+    if: github.event_name == 'pull_request'
+    uses: jae-labs/.github/.github/workflows/security-delta-reusable.yml@d449f31d3130e9be84418e1151ad0bbcd6bf7966
+
+  security-policy-tests:
+    name: Security delta policy tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p test_security_delta.py
+
+  repository-checks:
+    name: Repository checks
+    if: ${{ always() }}
+    needs: [checks, security-policy-tests, security-delta]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all CI jobs to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -e --arg event "$GITHUB_EVENT_NAME" '
+            (.["security-delta"].result == (if $event == "pull_request" then "success" else "skipped" end))
+            and (del(.["security-delta"]) | all(.[]; .result == "success"))
+          ' <<< "$RESULTS" > /dev/null
