@@ -16,6 +16,7 @@ import tempfile
 import threading
 from urllib.parse import unquote, urlsplit, urlunsplit
 
+DIFF_BASE = os.environ.get("DOCS_BASE_SHA", "HEAD^1")
 MARKDOWN = {".md", ".markdown"}
 PUBLIC_HOSTS = {
     "docs.github.com",
@@ -54,7 +55,7 @@ def safe_input(root, name):
 
 def changed_docs(root):
     data = git(root, "diff", "--name-status", "-z", "--find-renames",
-               "--diff-filter=AMRT", "HEAD^1", "HEAD")
+               "--diff-filter=AMRT", DIFF_BASE, "HEAD")
     parts = iter(os.fsdecode(data).split("\0"))
     for status in parts:
         if not status:
@@ -124,7 +125,7 @@ def local_check(root, lychee):
         print("No changed Markdown files to check.")
         return
     base = lychee.temp / "base"
-    git(root, "worktree", "add", "--detach", str(base), "HEAD^1")
+    git(root, "worktree", "add", "--detach", str(base), DIFF_BASE)
     try:
         prior = {old: new for old, new in pairs if old and safe_input(base, old)}
         previous = {
