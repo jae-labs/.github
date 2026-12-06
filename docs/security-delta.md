@@ -39,7 +39,7 @@ pass. Re-run transient infrastructure failures rather than bypassing CI.
    with no pull request path filters. Validate the stable check name and a
    fresh result in each repository before configuring required checks.
 3. Add the check to protected default branches through the Terraform-managed
-   GitHub settings; do not replace the existing Repository checks context or
+   GitHub settings; do not replace the existing CI Gate context or
    change merge bypasses. A failed job is not a merge block until protection
    requires it. Prefer an organization-required workflow where supported;
    otherwise review repository workflow changes as security-sensitive and

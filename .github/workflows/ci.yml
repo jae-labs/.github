@@ -91,16 +91,3 @@ jobs:
             (.["security-delta"].result == (if $event == "pull_request" then "success" else "skipped" end))
             and (del(.["security-delta"]) | all(.[]; .result == "success"))
           ' <<< "$RESULTS" > /dev/null
-
-  repository-checks-compat:
-    name: Repository checks
-    if: ${{ always() }}
-    needs: [repository-checks]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Require CI Gate to succeed
-        env:
-          GATE_RESULT: ${{ needs.repository-checks.result }}
-        run: test "$GATE_RESULT" = success
