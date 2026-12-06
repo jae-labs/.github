@@ -1,0 +1,53 @@
+name: Compare CodeQL on a merge group
+description: Fail on new High or Critical results without uploading either scan.
+inputs:
+  language:
+    description: CodeQL language included in the repository's required policy.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check out base
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+      with:
+        ref: '${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}'
+        path: codeql-base
+        persist-credentials: false
+    - name: Check out candidate
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+      with:
+        ref: '${{ github.sha }}'
+        path: codeql-candidate
+        persist-credentials: false
+    - name: Compare CodeQL on base and candidate
+      shell: bash
+      env:
+        LANGUAGE: '${{ inputs.language }}'
+      run: |
+        set -euo pipefail
+        case "$LANGUAGE" in
+          actions|javascript|python|go|ruby) ;;
+          *) echo "::error::Unsupported CodeQL language."; exit 1 ;;
+        esac
+        umask 077
+        scan_dir=$(mktemp -d "$RUNNER_TEMP/codeql-delta.XXXXXX")
+        trap 'rm -rf -- "$scan_dir"' EXIT
+        archive="$scan_dir/bundle.tar.zst"
+        curl -fsSL --retry 2 --max-time 180 \
+          -o "$archive" https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.6/codeql-bundle-linux64.tar.zst
+        printf '%s  %s\n' ebdb5704296af9751b378a03b24fe1f7ede5727455905bb64a9a82939beb1b4b "$archive" | sha256sum --check --status
+        tar --zstd -xf "$archive" -C "$scan_dir"
+        cli="$scan_dir/codeql/codeql"
+        build=()
+        if [[ "$LANGUAGE" == go ]]; then build+=(--build-mode=autobuild); fi
+        for side in base candidate; do
+          if ! "$cli" database create "$scan_dir/$side-db" --language="$LANGUAGE" \
+              --source-root="$GITHUB_WORKSPACE/codeql-$side" --threads=2 "${build[@]}" > "$scan_dir/create.log" 2>&1 ||
+             ! "$cli" database analyze "$scan_dir/$side-db" \
+              "codeql/$LANGUAGE-queries:codeql-suites/$LANGUAGE-code-scanning.qls" \
+              --format=sarifv2.1.0 --output="$scan_dir/$side.sarif" --threads=2 > "$scan_dir/analyze.log" 2>&1; then
+            echo "::error::CodeQL analysis did not complete for $side ($LANGUAGE)."
+            exit 1
+          fi
+        done
+        node "$GITHUB_ACTION_PATH/compare-codeql.mjs" "$scan_dir/base.sarif" "$scan_dir/candidate.sarif"
