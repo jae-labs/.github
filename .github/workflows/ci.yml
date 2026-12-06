@@ -91,4 +91,3 @@ jobs:
             (.["security-delta"].result == (if $event == "pull_request" then "success" else "skipped" end))
             and (del(.["security-delta"]) | all(.[]; .result == "success"))
           ' <<< "$RESULTS" > /dev/null
-
