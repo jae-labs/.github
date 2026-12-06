@@ -1,0 +1,227 @@
+---
+name: Reusable security delta
+
+"on":
+  workflow_call:
+    inputs:
+      bandit:
+        description: Check scoped Home Assistant Python code.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  delta:
+    name: New security findings
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Validate event
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          CANDIDATE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ || ! "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ || "$BASE_SHA" == "$CANDIDATE_SHA" ]]; then
+            echo '::error::A pull request or merge queue base and candidate are required.'
+            exit 1
+          fi
+
+      - name: Check out base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Check out candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: candidate
+          persist-credentials: false
+
+      - name: Install pinned Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: 'false'
+
+      - name: Compare base and candidate without publishing raw reports
+        env:
+          USE_BANDIT: ${{ inputs.bandit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          scan_dir=$(mktemp -d "$RUNNER_TEMP/security-delta.XXXXXX")
+          trap 'rm -rf -- "$scan_dir"' EXIT
+          fail() { echo "::error::$1"; exit 1; }
+          printf '{}\n' > "$scan_dir/trivy.yaml"
+          printf '{}\n' > "$scan_dir/secret.yaml"
+
+          # Both sides use one trusted configuration, DB snapshot and KEV snapshot.
+          if ! curl --fail --silent --show-error --retry 2 --max-time 30 --max-filesize 10000000 \
+                https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json \
+                -o "$scan_dir/kev.json" > "$scan_dir/kev.log" 2>&1; then
+            fail 'Could not load the CISA KEV catalog.'
+          fi
+          cd "$RUNNER_TEMP"
+          if ! trivy --config "$scan_dir/trivy.yaml" fs --cache-dir "$scan_dir/cache" \
+                --download-db-only --no-progress > "$scan_dir/db.log" 2>&1; then
+            fail 'Could not load the Trivy vulnerability database.'
+          fi
+          if [[ "$USE_BANDIT" == 'true' ]]; then
+            if ! python3 -m venv "$scan_dir/venv" > "$scan_dir/bandit-install.log" 2>&1 ||
+               ! "$scan_dir/venv/bin/python" -m pip --isolated --disable-pip-version-check \
+                  install --no-cache-dir 'bandit==1.9.4' >> "$scan_dir/bandit-install.log" 2>&1; then
+              fail 'Could not install Bandit.'
+            fi
+          fi
+          cd "$GITHUB_WORKSPACE"
+          for side in base candidate; do
+            # The snapshots are data: do not run repo code, hooks, installers or builds.
+            # Do not let a tracked symlink expose files outside its snapshot.
+            find "$side" -path "$side/.git" -prune -o -type l -exec rm -- {} + > "$scan_dir/paths.log" 2>&1
+            if ! (
+              cd "$side"
+              trivy --config "$scan_dir/trivy.yaml" fs --cache-dir "$scan_dir/cache" \
+                --scanners vuln,misconfig,secret --skip-dirs .git --skip-db-update \
+                --skip-check-update --show-suppressed --ignorefile="" --secret-config "$scan_dir/secret.yaml" \
+                --timeout 5m --exit-code 0 --format json --output "$scan_dir/$side.json" --no-progress .
+            ) > "$scan_dir/$side-trivy.log" 2>&1; then
+              fail 'Trivy could not complete one of the scans.'
+            fi
+            if [[ "$USE_BANDIT" == 'true' ]]; then
+              git -C "$side" ls-files -z -- ':(glob)custom_components/**/*.py' > "$scan_dir/python-paths"
+              paths=()
+              while IFS= read -r -d '' path; do
+                if [[ -f "$side/$path" ]]; then paths+=("$side/$path"); fi
+              done < "$scan_dir/python-paths"
+              if (( ${#paths[@]} == 0 )); then fail 'No integration Python files to scan.'; fi
+              if ! "$scan_dir/venv/bin/bandit" --configfile "$scan_dir/trivy.yaml" \
+                    --severity-level high --confidence-level medium --ignore-nosec --debug --exit-zero -f json \
+                    -o "$scan_dir/$side-bandit.json" "${paths[@]}" > "$scan_dir/$side-bandit.log" 2>&1; then
+                fail 'Bandit could not complete one of the scans.'
+              fi
+            fi
+          done
+
+          cat > "$scan_dir/compare.py" <<'PYTHON'
+          """Private, metadata-only comparison for reports produced by the trusted workflow."""
+          from collections import Counter
+          import hashlib
+          import json
+          from pathlib import Path
+          import sys
+          
+          HIGH = {"HIGH", "CRITICAL"}
+          
+          
+          def required(obj, key):
+              value = obj[key]
+              if not isinstance(value, str) or not value:
+                  raise ValueError("invalid scanner field")
+              return value
+          
+          
+          def rows(obj, key):
+              value = obj.get(key)
+              if value is None:
+                  return []
+              if not isinstance(value, list):
+                  raise ValueError("invalid scanner rows")
+              return value
+          
+          
+          def trivy(report, kev):
+              if not isinstance(report, dict) or report.get("SchemaVersion") != 2:
+                  raise ValueError("unsupported Trivy report")
+              result = Counter()
+              for entry in rows(report, "Results"):
+                  target = required(entry, "Target")
+                  for item in rows(entry, "Secrets"):
+                      if required(item, "Severity") in HIGH:
+                          digest = hashlib.sha256(required(item, "Match").encode()).hexdigest()
+                          result["Credentials", target, required(item, "RuleID"), digest] += 1
+                  for item in rows(entry, "Vulnerabilities"):
+                      vuln = required(item, "VulnerabilityID")
+                      if required(item, "Severity") in HIGH or vuln in kev:
+                          result["Dependencies", target, vuln, required(item, "PkgName")] += 1
+                  for item in rows(entry, "Misconfigurations"):
+                      if required(item, "Severity") in HIGH and item.get("Status") == "FAIL":
+                          metadata = item.get("CauseMetadata") or {}
+                          result["Infrastructure", target, required(item, "ID"), metadata.get("Resource", "")] += 1
+              return result
+          
+          
+          def bandit(report, checkout_name):
+              if not isinstance(report, dict) or report.get("errors") != [] or not isinstance(report.get("results"), list):
+                  raise ValueError("invalid or partial Bandit report")
+              result = Counter()
+              for item in report["results"]:
+                  if required(item, "issue_severity") != "HIGH":
+                      continue
+                  path = required(item, "filename").removeprefix(checkout_name + "/")
+                  if Path(path).is_absolute() or ".." in Path(path).parts:
+                      raise ValueError("invalid Bandit path")
+                  code = required(item, "code")
+                  lineno = item["line_number"]
+                  # Remove line numbers so moving the same unsafe code down does not create debt.
+                  finding_line = next((line.split(" ", 1)[1].strip()
+                                      for line in code.splitlines()
+                                      if line.startswith(f"{lineno} ")), None)
+                  if finding_line is None:
+                      raise ValueError("Bandit finding line missing")
+                  digest = hashlib.sha256(finding_line.encode()).hexdigest()
+                  result["Python", path, required(item, "test_id"), digest] += 1
+              return result
+          
+          
+          def kev_catalog(report):
+              records = report["vulnerabilities"]
+              if not isinstance(records, list) or not records or report["count"] != len(records):
+                  raise ValueError("invalid KEV catalog")
+              return {required(row, "cveID") for row in records}
+          
+          
+          def report_counts(base, candidate):
+              return Counter({group: sum(n for key, n in (candidate - base).items() if key[0] == group)
+                              for group in ("Credentials", "Dependencies", "Infrastructure", "Python")})
+          
+          
+          def main():
+              report_dir = Path(sys.argv[1])
+              summary = Path(sys.argv[2])
+              use_bandit = sys.argv[3] == "true"
+              read = lambda name: json.loads((report_dir / name).read_text(encoding="utf-8"))
+              try:
+                  kev = kev_catalog(read("kev.json"))
+                  baseline = trivy(read("base.json"), kev)
+                  candidate = trivy(read("candidate.json"), kev)
+                  if use_bandit:
+                      baseline.update(bandit(read("base-bandit.json"), "base"))
+                      candidate.update(bandit(read("candidate-bandit.json"), "candidate"))
+                  counts = report_counts(baseline, candidate)
+              except (OSError, ValueError, KeyError, TypeError):
+                  print("::error::Security delta could not be calculated from valid scan reports.")
+                  return 2
+              with summary.open("a", encoding="utf-8") as handle:
+                  handle.write("### Newly introduced security findings\n\n")
+                  for name, count in counts.items():
+                      label = "not applicable" if name == "Python" and not use_bandit else str(count)
+                      handle.write(f"- {name}: **{label}**\n")
+                  handle.write("\nExisting findings are excluded; no raw scanner report is published.\n")
+              if any(counts.values()):
+                  print("::error::New policy-level security findings. Review the category counts in the job summary.")
+                  return 1
+              return 0
+          
+          
+          if __name__ == "__main__":
+              sys.exit(main())
+          PYTHON
+          python3 -I "$scan_dir/compare.py" "$scan_dir" "$GITHUB_STEP_SUMMARY" "$USE_BANDIT"
