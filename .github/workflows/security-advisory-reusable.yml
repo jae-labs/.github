@@ -41,7 +41,7 @@ jobs:
           printf '{}\n' > "$scan_dir/secret.yaml"
           if ! trivy --config "$scan_dir/trivy.yaml" fs \
                 --scanners secret --severity CRITICAL,HIGH --skip-dirs .git \
-                --secret-config "$scan_dir/secret.yaml" --timeout 5m --exit-code 0 \
+                --ignorefile="" --secret-config "$scan_dir/secret.yaml" --timeout 5m --exit-code 0 \
                 --format json --output "$scan_dir/report.json" --no-progress . \
                 > "$scan_dir/stdout" 2> "$scan_dir/stderr"; then
             echo '::error::Credential scan could not complete. No clean result is available.'
@@ -97,7 +97,7 @@ jobs:
             exit 1
           fi
           if ! "$scan_dir/venv/bin/bandit" --severity-level high --confidence-level medium \
-                --exit-zero -f json -o "$scan_dir/report.json" "${files[@]}" \
+                --debug --exit-zero -f json -o "$scan_dir/report.json" "${files[@]}" \
                 > "$scan_dir/stdout" 2> "$scan_dir/stderr"; then
             echo '::error::Bandit could not complete. No clean result is available.'
             exit 1
