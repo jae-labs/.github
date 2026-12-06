@@ -74,6 +74,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -p test_security_delta.py
+      - run: node --test .github/actions/codeql-verify/check-codeql.test.mjs .github/actions/codeql-delta/compare-codeql.test.mjs
 
   repository-checks:
     name: CI Gate

@@ -1,0 +1,13 @@
+name: Verify the managed CodeQL check
+description: Require GitHub CodeQL to pass on the exact revision.
+inputs:
+  github-token:
+    description: Read-only Actions and Checks token.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: node "$GITHUB_ACTION_PATH/check-codeql.mjs"
