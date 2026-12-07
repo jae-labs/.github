@@ -1,0 +1,22 @@
+name: Documentation links
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  external:
+    name: Public documentation links (advisory)
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Lychee
+        run: bash .github/scripts/install-lychee.sh
+      - name: Write public-link advisory to the run summary
+        run: python3 .github/scripts/check-links.py external "$RUNNER_TEMP/lychee"
