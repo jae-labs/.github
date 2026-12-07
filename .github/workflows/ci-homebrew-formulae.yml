@@ -86,6 +86,16 @@ jobs:
           if len(tags) != 1:
               raise SystemExit("The macOS assets must come from the same Flashcards tag")
           tag = tags.pop()
+          release = re.fullmatch(r"v([0-9]+)\.([0-9]+)\.([0-9]+)(?:[.-][A-Za-z0-9]+)*", tag)
+          if release is None:
+              raise SystemExit("Invalid Flashcards release tag")
+          version = tuple(map(int, release.groups()))
+          # The applied Homebrew policy and the producer must use the same cutover.
+          signer = (
+              "jae-labs/flashcards/.github/workflows/release.yml"
+              if version < (0, 0, 29)
+              else "jae-labs/.github/.github/workflows/flashcards-release-attest.yml"
+          )
           release_url = f"https://github.com/jae-labs/flashcards/releases/download/{tag}"
           expected = {f"{release_url}/flashcards-darwin-{arch}" for arch in ("arm64", "amd64")}
           if {url for url, _, _ in assets} != expected:
@@ -126,7 +136,7 @@ jobs:
                       subprocess.run([
                           verifier, "attestation", "verify", str(target),
                           "--repo", "jae-labs/flashcards",
-                          "--signer-workflow", "jae-labs/flashcards/.github/workflows/release.yml",
+                          "--signer-workflow", signer,
                           "--source-ref", "refs/heads/main",
                           "--deny-self-hosted-runners",
                       ], check=True)
