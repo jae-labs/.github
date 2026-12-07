@@ -1,0 +1,46 @@
+# frozen_string_literal: true
+
+require_relative 'check'
+
+def assert(condition, description)
+  raise description unless condition
+end
+
+baseline = CIContract::BASELINE
+local = baseline + [CIContract::AUDIT]
+pin = 'jae-labs/.github/.github/workflows/workflow-audit.yml@' + 'a' * 40
+source = <<~YAML
+  jobs:
+    lint:
+      runs-on: ubuntu-latest
+    workflow-audit:
+      uses: #{pin}
+    ci-gate:
+      name: CI Gate
+      if: always()
+      needs: [lint, workflow-audit]
+YAML
+
+assert(CIContract.violations(source, baseline).empty?, 'accept a pinned central caller')
+legacy = source.sub(pin, CIContract::LOCAL_AUDIT)
+assert(CIContract.violations(legacy, local).empty?, 'accept an existing local audit')
+assert(CIContract.violations(legacy, baseline).any?, 'reject a missing local audit')
+assert(CIContract.violations(source.sub('a' * 40, 'main'), baseline).any?, 'reject an unpinned audit')
+assert(CIContract.violations(source, baseline - ['license-report.yml']).any?, 'reject missing baseline')
+assert(CIContract.violations(source.sub('[lint, workflow-audit]', 'lint'), baseline).any?, 'reject omitted audit')
+assert(CIContract.violations(source.sub('[lint, workflow-audit]', '[lint, workflow-audit, unknown]'), baseline).any?,
+       'reject unknown dependencies')
+assert(CIContract.violations(source.sub('always()', 'success()'), baseline).any?, 'reject a skipped gate')
+assert(CIContract.violations(source + "  other:\n    name: CI Gate\n", baseline).any?, 'reject duplicate gate')
+assert(CIContract.violations(source + "  lint:\n    runs-on: ubuntu-latest\n", baseline).any?, 'reject duplicate key')
+dynamic = source.sub('ci-gate:', 'repository-checks:').sub('name: CI Gate', "name: #{CIContract::BRANCH_SUMMARY}")
+assert(CIContract.violations(dynamic, baseline).empty?, 'accept established branch-only summary naming')
+coverage = "  publish-coverage:\n    if: #{CIContract::MAIN_PUSH}\n"
+assert(CIContract.violations(source + coverage, baseline).empty?, 'allow coverage for main pushes only')
+gate_guard = "!cancelled() && needs.ci-gate.result == 'success' && #{CIContract::MAIN_PUSH}"
+assert(CIContract.violations(source + "  publish-coverage:\n    if: #{gate_guard}\n", baseline).empty?,
+       'allow coverage after a successful CI Gate on main')
+assert(CIContract.violations(source + coverage.sub('&&', '||'), baseline).any?, 'reject loose event guard')
+assert(CIContract.violations(source + coverage.sub('publish-coverage', 'unrelated'), baseline).any?,
+       'do not generalize the coverage exception')
+puts 'CI workflow contract fixtures passed.'
