@@ -1,0 +1,101 @@
+name: CI Security
+on:
+  workflow_call:
+    inputs:
+      bandit:
+        description: Run Python Bandit checks.
+        type: boolean
+        default: false
+      include-local-actions:
+        description: Audit local action metadata.
+        type: boolean
+        default: true
+      codeql-languages:
+        description: JSON array of CodeQL languages.
+        type: string
+        default: '["actions"]'
+      codeql-timeout-minutes:
+        description: Timeout for each CodeQL comparison.
+        type: number
+        default: 18
+
+permissions:
+  contents: read
+
+jobs:
+  security-delta:
+    uses: jae-labs/.github/.github/workflows/security-delta-reusable.yml@d449f31d3130e9be84418e1151ad0bbcd6bf7966
+    with:
+      bandit: ${{ inputs.bandit }}
+
+  pr-security-advisory:
+    uses: jae-labs/.github/.github/workflows/security-advisory-reusable.yml@226dd5886d955e7e74351369ec09401d051683a4
+    with:
+      bandit: ${{ inputs.bandit }}
+
+  pr-license-report:
+    uses: jae-labs/.github/.github/workflows/license-report-reusable.yml@3de011aa6d2feb5e6067f70cd0dfd0659ea82783
+
+  workflow-audit:
+    uses: jae-labs/.github/.github/workflows/workflow-audit.yml@55d82a01c65e92684ae20996fd7ae35875125e34
+    with:
+      include-local-actions: ${{ inputs.include-local-actions }}
+
+  codeql-result:
+    name: Verify CodeQL result
+    if: github.repository_owner == 'jae-labs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: jae-labs/.github/.github/actions/codeql-verify@55d82a01c65e92684ae20996fd7ae35875125e34
+        with:
+          github-token: ${{ github.token }}
+
+  codeql-delta:
+    name: CodeQL baseline comparison (${{ matrix.language }})
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(inputs.codeql-languages) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.codeql-timeout-minutes }}
+    permissions:
+      contents: read
+    steps:
+      - uses: jae-labs/.github/.github/actions/codeql-delta@55d82a01c65e92684ae20996fd7ae35875125e34
+        with:
+          language: ${{ matrix.language }}
+
+  ci-gate:
+    name: Security Gate
+    if: ${{ always() }}
+    needs: [security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-result, codeql-delta]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all security checks to succeed
+        uses: jae-labs/.github/.github/actions/ci-gate-results@55d82a01c65e92684ae20996fd7ae35875125e34
+        with:
+          expected: >-
+            {
+              "security-delta": "success",
+              "pr-security-advisory": "success",
+              "pr-license-report": "success",
+              "workflow-audit": "success",
+              "codeql-result": "${{ github.repository_owner == 'jae-labs' && 'success' || 'skipped' }}",
+              "codeql-delta": "success"
+            }
+          actual: >-
+            {
+              "security-delta": "${{ needs.security-delta.result }}",
+              "pr-security-advisory": "${{ needs.pr-security-advisory.result }}",
+              "pr-license-report": "${{ needs.pr-license-report.result }}",
+              "workflow-audit": "${{ needs.workflow-audit.result }}",
+              "codeql-result": "${{ needs.codeql-result.result }}",
+              "codeql-delta": "${{ needs.codeql-delta.result }}"
+            }
