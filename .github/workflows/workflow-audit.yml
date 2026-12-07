@@ -3,6 +3,11 @@ name: Workflow security advisory
 
 "on":
   workflow_call:
+    inputs:
+      include-local-actions:
+        description: Include local action metadata under .github/actions
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -33,10 +38,14 @@ jobs:
 
       - name: Audit workflows and local actions offline
         shell: bash
+        env:
+          INCLUDE_LOCAL_ACTIONS: ${{ inputs.include-local-actions }}
         run: |
-          git ls-files -z -- .github/workflows .github/workflow-examples \
-            ':(glob).github/actions/**/action.yml' ':(glob).github/actions/**/action.yaml' \
-            > "$RUNNER_TEMP/workflow-inputs"
+          paths=(.github/workflows .github/workflow-examples)
+          if [[ "$INCLUDE_LOCAL_ACTIONS" == true ]]; then
+            paths+=(':(glob).github/actions/**/action.yml' ':(glob).github/actions/**/action.yaml')
+          fi
+          git ls-files -z -- "${paths[@]}" > "$RUNNER_TEMP/workflow-inputs"
           workflows=()
           while IFS= read -r -d '' path; do
             if [[ ( "$path" == *.yml || "$path" == *.yaml ) && -f "$path" && ! -L "$path" ]]; then
