@@ -1,0 +1,308 @@
+name: "Terraform Apply"
+
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+    inputs:
+      module-path:
+        required: true
+        type: string
+      provider-token-name:
+        required: false
+        type: string
+        default: ''
+        description: "env var name for the provider token (e.g. GITHUB_TOKEN, DOPPLER_TOKEN)"
+    secrets:
+      PG_CONN_STR:
+        required: false
+      PROVIDER_TOKEN:
+        required: false
+      GH_TOKEN:
+        required: false
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      DOPPLER_TOKEN:
+        required: false
+      SENTRY_AUTH_TOKEN:
+        required: false
+      TAILSCALE_API_KEY:
+        required: false
+      HONEYCOMB_API_KEY:
+        required: false
+      OCI_PRIVATE_KEY:
+        required: false
+      OCI_FINGERPRINT:
+        required: false
+      OCI_REGION:
+        required: false
+      OCI_TENANCY_OCID:
+        required: false
+      OCI_USER_OCID:
+        required: false
+      TF_VAR_OCI_AVAILABILITY_DOMAIN:
+        required: false
+      TF_VAR_OCI_COMPARTMENT_OCID:
+        required: false
+      TF_VAR_OCI_SSH_AUTHORIZED_KEYS:
+        required: false
+      TF_VAR_SSH_INGRESS_CIDR:
+        required: false
+      TF_VAR_TAILSCALE_AUTH_KEY:
+        required: false
+      GRAFANA_AUTH:
+        required: false
+      GRAFANA_SM_ACCESS_TOKEN:
+        required: false
+      GRAFANA_SM_URL:
+        required: false
+      GRAFANA_K6_ACCESS_TOKEN:
+        required: false
+
+jobs:
+  apply:
+    if: >-
+      ${{ github.repository == 'jae-labs/terraform' && github.event_name == 'push' &&
+        github.ref == 'refs/heads/main' &&
+        ((inputs.module-path == 'cloudflare' && inputs.provider-token-name == 'CLOUDFLARE_API_TOKEN') ||
+         (inputs.module-path == 'doppler' && inputs.provider-token-name == 'DOPPLER_TOKEN') ||
+         (inputs.module-path == 'github' && inputs.provider-token-name == 'GITHUB_TOKEN') ||
+         (inputs.module-path == 'honeycomb' && inputs.provider-token-name == 'HONEYCOMB_API_KEY') ||
+         (inputs.module-path == 'oci' && inputs.provider-token-name == '') ||
+         (inputs.module-path == 'sentry' && inputs.provider-token-name == 'SENTRY_AUTH_TOKEN') ||
+         (inputs.module-path == 'tailscale' && inputs.provider-token-name == 'TAILSCALE_API_KEY')) }}
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: terraform-execution-${{ github.repository }}
+      cancel-in-progress: false
+      queue: max
+    defaults:
+      run:
+        working-directory: ${{ inputs.module-path }}
+
+    steps:
+      - name: Honeycomb Buildevents
+        if: env.HONEYCOMB_API_KEY != ''
+        continue-on-error: true
+        env:
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # ratchet:honeycombio/gha-buildevents@v4.0.0
+        with:
+          apikey: ${{ env.HONEYCOMB_API_KEY }}
+          dataset: gha-builds
+          status: ${{ job.status }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          fetch-depth: ${{ (inputs.module-path == 'honeycomb' || inputs.module-path == 'github') && '0' || '1' }}
+          persist-credentials: false
+
+      - name: Read pinned Terraform version
+        id: honeycomb-terraform
+        if: inputs.module-path == 'honeycomb' || inputs.module-path == 'github'
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          version=$(cat .terraform-version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # ratchet:hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_version: ${{ (inputs.module-path == 'honeycomb' || inputs.module-path == 'github') && steps.honeycomb-terraform.outputs.version || '~> 1.5' }}
+          terraform_wrapper: ${{ inputs.module-path != 'honeycomb' && inputs.module-path != 'github' }}
+
+      - name: OCI private key
+        if: inputs.module-path == 'oci'
+        run: |
+          printf '%s' "$OCI_PRIVATE_KEY" > /tmp/oci-api-key.pem
+          chmod 600 /tmp/oci-api-key.pem
+        env:
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+
+      - name: Terraform init
+        run: terraform init -lock-timeout=5m
+        env:
+          PG_CONN_STR: ${{ secrets.PG_CONN_STR }}
+
+      - name: Terraform plan/apply
+        run: |
+          set -euo pipefail
+          if [ -n "$PROVIDER_TOKEN_NAME" ]; then
+            case "$PROVIDER_TOKEN_NAME" in
+              GITHUB_TOKEN) VAL="$GH_TOKEN" ;;
+              CLOUDFLARE_API_TOKEN) VAL="$CLOUDFLARE_API_TOKEN" ;;
+              DOPPLER_TOKEN) VAL="$DOPPLER_TOKEN" ;;
+              SENTRY_AUTH_TOKEN) VAL="$SENTRY_AUTH_TOKEN" ;;
+              TAILSCALE_API_KEY) VAL="$TAILSCALE_API_KEY" ;;
+              HONEYCOMB_API_KEY) VAL="$HONEYCOMB_API_KEY" ;;
+              *) echo "Unsupported provider token name" >&2; exit 1 ;;
+            esac
+            if [ -n "$PROVIDER_TOKEN" ]; then
+              VAL="$PROVIDER_TOKEN"
+            fi
+            unset PROVIDER_TOKEN GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY
+            export "$PROVIDER_TOKEN_NAME=$VAL"
+            unset VAL
+          else
+            unset PROVIDER_TOKEN GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY
+          fi
+          if [[ "$TF_MODULE_PATH" == 'honeycomb' ]]; then
+            if ! git cat-file -e "$TF_PUSH_BEFORE^{commit}" 2>/dev/null ||
+               ! git merge-base --is-ancestor "$TF_PUSH_BEFORE" "$GITHUB_SHA"; then
+              echo "::error::Cannot verify the previous Honeycomb commit as an ancestor; refusing to run an unguarded apply."
+              exit 1
+            fi
+            preview_sample_datasets=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
+              ci_feedback_preview.tf)
+            if [[ -n "$preview_sample_datasets" ]] &&
+               grep -Fxq '# Reviewed sample exclusion final: accept write timestamps on the two known datasets.' ci_feedback_preview.tf &&
+               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
+                 grep -Fxq '# Reviewed sample exclusion final: accept write timestamps on the two known datasets.'; then
+              bash ../scripts/guarded-honeycomb-rollout.sh exclude-preview-sample
+              exit 0
+            fi
+            preview_sample_inspection=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
+              ci_feedback_preview.tf)
+            if [[ -n "$preview_sample_inspection" ]] &&
+               grep -Fxq '# Reviewed read-only guard diagnosis: classify refreshes without applying.' ci_feedback_preview.tf &&
+               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
+                 grep -Fxq '# Reviewed read-only guard diagnosis: classify refreshes without applying.'; then
+              bash ../scripts/guarded-honeycomb-rollout.sh diagnose-preview-sample
+              exit 0
+            fi
+            preview_sample_metadata=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
+              ci_feedback_preview.tf)
+            if [[ -n "$preview_sample_metadata" ]] &&
+               grep -Fxq '# Reviewed sample exclusion retry: permit only verified provider metadata.' ci_feedback_preview.tf &&
+               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
+                 grep -Fxq '# Reviewed sample exclusion retry: permit only verified provider metadata.'; then
+              bash ../scripts/guarded-honeycomb-rollout.sh exclude-preview-sample
+              exit 0
+            fi
+            preview_sample_exclusion=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
+              ci_feedback_preview.tf)
+            if [[ -n "$preview_sample_exclusion" ]] &&
+               grep -Fxq '# Reviewed sample exclusion: keep validation events out of preview SLIs.' ci_feedback_preview.tf &&
+               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
+                 grep -Fxq '# Reviewed sample exclusion: keep validation events out of preview SLIs.'; then
+              bash ../scripts/guarded-honeycomb-rollout.sh exclude-preview-sample
+              exit 0
+            fi
+            preview_schema=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
+              ci_feedback_preview.tf)
+            if [[ -n "$preview_schema" ]] &&
+               grep -Fxq '# Approved schema retry: declare only the six preview source columns.' ci_feedback_preview.tf &&
+               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
+                 grep -Fxq '# Approved schema retry: declare only the six preview source columns.'; then
+              bash ../scripts/guarded-honeycomb-rollout.sh resume-preview-schema
+              exit 0
+            fi
+            preview_diagnostic=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
+              ci_feedback_preview.tf)
+            if [[ -n "$preview_diagnostic" ]] &&
+               grep -Fxq '# Approved diagnostic retry: identify the remaining Honeycomb apply failure.' ci_feedback_preview.tf &&
+               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
+                 grep -Fxq '# Approved diagnostic retry: identify the remaining Honeycomb apply failure.'; then
+              bash ../scripts/guarded-honeycomb-rollout.sh resume-preview
+              exit 0
+            fi
+            preview_resume=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
+              ci_feedback_preview.tf)
+            if [[ -n "$preview_resume" ]] &&
+               grep -Fxq '# Approved resume: reconcile only missing preview resources.' ci_feedback_preview.tf &&
+               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
+                 grep -Fxq '# Approved resume: reconcile only missing preview resources.'; then
+              bash ../scripts/guarded-honeycomb-rollout.sh resume-preview
+              exit 0
+            fi
+            preview_retry=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
+              ci_feedback_preview.tf)
+            if [[ -n "$preview_retry" ]] &&
+               grep -Fxq '# Approved retry: at most one refresh-only update with unchanged identity.' ci_feedback_preview.tf &&
+               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
+                 grep -Fxq '# Approved retry: at most one refresh-only update with unchanged identity.'; then
+              bash ../scripts/guarded-honeycomb-rollout.sh 5 --preview --preview-retry
+              exit 0
+            fi
+            preview_added=$(git diff --name-only --no-renames --diff-filter=A "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
+              ci_feedback_preview.tf)
+            if [[ -n "$preview_added" ]]; then
+              bash ../scripts/guarded-honeycomb-rollout.sh 5 --preview
+              exit 0
+            fi
+            added=$(git diff --name-only --no-renames --diff-filter=A "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
+              ci_diagnostics.tf ci_feedback.tf ci_diagnostics_rollout_retry.tf)
+            retry=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
+              ci_diagnostics_rollout_retry.tf)
+            if [[ -n "$retry" ]] &&
+               grep -Fxq '# Allow at most two refresh-only updates for this rollout.' ci_diagnostics_rollout_retry.tf &&
+               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_diagnostics_rollout_retry.tf" |
+                 grep -Fxq '# Allow at most two refresh-only updates for this rollout.'; then
+              bash ../scripts/guarded-honeycomb-rollout.sh 7 --allow-update-drift
+              exit 0
+            fi
+            if [[ -n "$added" ]]; then
+              expected=0
+              if grep -Fxq 'honeycomb/ci_diagnostics.tf' <<< "$added" ||
+                 grep -Fxq 'honeycomb/ci_diagnostics_rollout_retry.tf' <<< "$added"; then
+                expected=7
+              fi
+              bash ../scripts/guarded-honeycomb-rollout.sh "$expected"
+              exit 0
+            fi
+          fi
+
+          plan_file="$(mktemp "${TMPDIR:-/tmp}/terraform-plan.XXXXXX")"
+          trap 'rm -f "${plan_file}"' EXIT
+          FILTER='(#.*(will be|must be)|^Plan:|^Apply complete!|: (Creating|Modifying|Destroying|Reading)\.\.\.|: (Creation|Modifications|Destruction|Read) complete)|^[╷│╵]|^Error:'
+          terraform plan -lock-timeout=5m -input=false -no-color -out="${plan_file}" 2>&1 \
+            | sed -E 's/\[id=[^]]+\]/[id=redacted]/g' \
+            | { grep -E "${FILTER}" || true; }
+          if [[ "$TF_MODULE_PATH" == 'github' ]]; then
+            # Protect GitHub repository and branch settings from accidental removals or replacements.
+            if ! terraform show -json "$plan_file" 2>/dev/null | jq -e '
+              (.errored != true and .complete != false) and
+              all(.resource_changes[]?; (.change.actions | index("delete")) == null)
+            ' >/dev/null; then
+              echo '::error::GitHub plan is incomplete or contains a delete or replacement.'
+              exit 1
+            fi
+          fi
+          terraform apply -lock-timeout=5m -input=false -auto-approve -no-color "${plan_file}" 2>&1 \
+            | sed -E 's/\[id=[^]]+\]/[id=redacted]/g' \
+            | { grep -E "${FILTER}" || true; }
+        env:
+          PG_CONN_STR: ${{ secrets.PG_CONN_STR }}
+          TF_MODULE_PATH: ${{ inputs.module-path }}
+          TF_PUSH_BEFORE: ${{ github.event.before }}
+          PROVIDER_TOKEN_NAME: ${{ inputs.provider-token-name }}
+          PROVIDER_TOKEN: ${{ secrets.PROVIDER_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          TAILSCALE_API_KEY: ${{ secrets.TAILSCALE_API_KEY }}
+          # OCI environment variables
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_PRIVATE_KEY_PATH: /tmp/oci-api-key.pem
+          OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          TF_VAR_OCI_AVAILABILITY_DOMAIN: ${{ secrets.TF_VAR_OCI_AVAILABILITY_DOMAIN }}
+          TF_VAR_OCI_COMPARTMENT_OCID: ${{ secrets.TF_VAR_OCI_COMPARTMENT_OCID }}
+          TF_VAR_OCI_SSH_AUTHORIZED_KEYS: ${{ secrets.TF_VAR_OCI_SSH_AUTHORIZED_KEYS }}
+          TF_VAR_SSH_INGRESS_CIDR: ${{ secrets.TF_VAR_SSH_INGRESS_CIDR }}
+          TF_VAR_TAILSCALE_AUTH_KEY: ${{ secrets.TF_VAR_TAILSCALE_AUTH_KEY }}
+          # Grafana environment variables
+          GRAFANA_AUTH: ${{ secrets.GRAFANA_AUTH }}
+          GRAFANA_SM_ACCESS_TOKEN: ${{ secrets.GRAFANA_SM_ACCESS_TOKEN }}
+          GRAFANA_SM_URL: ${{ secrets.GRAFANA_SM_URL }}
+          GRAFANA_K6_ACCESS_TOKEN: ${{ secrets.GRAFANA_K6_ACCESS_TOKEN }}
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+
+      - name: Cleanup OCI credentials
+        if: always() && inputs.module-path == 'oci'
+        run: rm -f /tmp/oci-api-key.pem
