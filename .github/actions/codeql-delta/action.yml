@@ -1,4 +1,4 @@
-name: Compare CodeQL on a merge group
+name: Compare CodeQL on a pull request
 description: Fail on new High or Critical results without uploading either scan.
 inputs:
   language:
@@ -10,7 +10,7 @@ runs:
     - name: Check out base
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
       with:
-        ref: '${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}'
+        ref: '${{ github.event.pull_request.base.sha }}'
         path: codeql-base
         persist-credentials: false
     - name: Check out candidate
