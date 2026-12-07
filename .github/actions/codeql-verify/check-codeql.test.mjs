@@ -25,9 +25,6 @@ test('missing, pending, skipped, failed or cancelled checks cannot pass', () => 
   }
 });
 
-test('a PR result cannot substitute for a merge-group scan', () => {
-  const ref = 'refs/heads/gh-readonly-queue/main/pr-13-abc';
-  const group = { sha, ref };
-  assert.match(scanState([run], [result], group), /waiting/);
-  assert.equal(scanState([{ ...run, event: 'merge_group', head_branch: ref.slice(11) }], [result], group), 'success');
+test('a push result cannot substitute for the pull request scan', () => {
+  assert.match(scanState([{ ...run, event: 'push', head_branch: 'main' }], [result], revision), /waiting/);
 });
