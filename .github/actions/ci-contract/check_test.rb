@@ -43,4 +43,29 @@ assert(CIContract.violations(source + "  publish-coverage:\n    if: ${{ #{gate_g
 assert(CIContract.violations(source + coverage.sub('&&', '||'), baseline).any?, 'reject loose event guard')
 assert(CIContract.violations(source + coverage.sub('publish-coverage', 'unrelated'), baseline).any?,
        'do not generalize the coverage exception')
+evaluator = CIContract::EVALUATOR_PATH + 'b' * 40
+actual = '{"lint":"${{ needs.lint.result }}","workflow-audit":"${{ needs.workflow-audit.result }}"}'
+expected = '{"lint":"success","workflow-audit":"${{ github.event_name == \'pull_request\' && \'success\' || \'skipped\' }}"}'
+migrated = source + <<~YAML.gsub(/^/, '    ')
+  steps:
+    - uses: #{evaluator}
+      with:
+        expected: >-
+          #{expected}
+        actual: >-
+          #{actual}
+YAML
+assert(CIContract.violations(migrated, baseline).empty?, 'accept complete projected maps')
+assert(CIContract.violations(migrated.sub(actual, '{"lint":"${{ needs.lint.result }}"}'), baseline).any?,
+       'reject an omitted actual job')
+assert(CIContract.violations(migrated.sub(expected, '{"lint":"success"}'), baseline).any?,
+       'reject an omitted expected job')
+assert(CIContract.violations(migrated.sub('needs.lint.result', 'needs.workflow-audit.result'), baseline).any?,
+       'reject a wrong result source')
+assert(CIContract.violations(migrated.sub('b' * 40, 'main'), baseline).any?, 'reject mutable evaluator pins')
+assert(CIContract.violations(migrated.sub(expected, '{"lint":"success","lint":"skipped","workflow-audit":"success"}'),
+                             baseline).any?, 'reject duplicate result keys')
+checking_source = source.sub('    runs-on: ubuntu-latest', "    runs-on: ubuntu-latest\n    steps:\n" \
+                             "      - uses: #{CIContract::CONTRACT_PATH}#{'a' * 40}")
+assert(CIContract.violations(checking_source, baseline).any?, 'require evaluator in contract-enabled callers')
 puts 'CI workflow contract fixtures passed.'
