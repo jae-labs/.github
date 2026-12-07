@@ -1,0 +1,9 @@
+---
+name: Validate CI workflow contract
+description: Check the caller's baseline workflow files and CI Gate job dependencies
+runs:
+  using: composite
+  steps:
+    - name: Validate CI structure
+      shell: bash
+      run: ruby "$GITHUB_ACTION_PATH/check.rb"
