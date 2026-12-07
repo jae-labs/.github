@@ -176,10 +176,25 @@ jobs:
           DOCS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 .github/scripts/check-links.py local "$RUNNER_TEMP/lychee"
 
+  stable-releases:
+    name: Stable releases
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jae-labs/.github/.github/actions/stable-releases@3c8e940359f0adc65e1381d6a16e23c641c858c8
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          candidate-sha: ${{ github.sha }}
+
   repository-checks:
     name: CI Gate
     if: ${{ always() }}
-    needs: [checks, security-policy-tests, security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-result, codeql-delta, docs-links]
+    needs: [checks, security-policy-tests, security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-result, codeql-delta, docs-links, stable-releases]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -189,6 +204,7 @@ jobs:
         with:
           expected: >-
             {
+              "stable-releases": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
               "checks": "success",
               "security-policy-tests": "success",
               "security-delta": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
@@ -201,6 +217,7 @@ jobs:
             }
           actual: >-
             {
+              "stable-releases": "${{ needs.stable-releases.result }}",
               "checks": "${{ needs.checks.result }}",
               "security-policy-tests": "${{ needs.security-policy-tests.result }}",
               "security-delta": "${{ needs.security-delta.result }}",
