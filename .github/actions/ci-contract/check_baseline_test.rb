@@ -49,6 +49,19 @@ end
 security_call = (security['on'] || security[true]).fetch('workflow_call')
 abort 'CI Security must not accept secrets.' if security_call.key?('secrets')
 
+codeql = security.fetch('jobs').fetch('codeql-delta')
+matrix = codeql.fetch('strategy').fetch('matrix').fetch('language')
+required_languages = 'fromJSON(inputs.codeql-languages)'
+unless CIContract.expression(matrix) == required_languages && !codeql.key?('if') &&
+       !codeql.key?('continue-on-error') && codeql.fetch('permissions') == { 'contents' => 'read' }
+  abort 'CodeQL must scan each configured language without exceptions or elevated permissions.'
+end
+gate_steps = security.fetch('jobs').fetch('ci-gate').fetch('steps')
+gate_maps = gate_steps.find { |step| step.fetch('uses', '').include?('/ci-gate-results@') }.fetch('with')
+unless JSON.parse(gate_maps.fetch('expected')).fetch('codeql-delta') == 'success'
+  abort 'The security gate must fail unless the CodeQL comparison succeeds.'
+end
+
 security_job = baseline.fetch('jobs').fetch('security')
 unless security_job.fetch('uses') == './.github/workflows/ci-security.yml' &&
        CIContract.expression(security_job.fetch('if')) == "github.event_name == 'pull_request'"
