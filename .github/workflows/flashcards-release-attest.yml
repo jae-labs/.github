@@ -1,0 +1,57 @@
+name: Flashcards release signer
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  canary:
+    name: Verify the prospective release signer
+    if: github.repository == 'jae-labs/flashcards' && github.event_name == 'push' && github.ref == 'refs/heads/ci/flashcards-signer-canary' && github.workflow_ref == 'jae-labs/flashcards/.github/workflows/release-signer-canary.yml@refs/heads/ci/flashcards-signer-canary'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Create a unique scratch subject
+        shell: bash
+        run: |
+          printf 'flashcards-signer-canary %s/%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            > "$RUNNER_TEMP/flashcards-signer-canary.txt"
+
+      - name: Attest the scratch subject
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/flashcards-signer-canary.txt
+
+      - name: Verify exact signer and temporary source ref
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          verify() {
+            gh attestation verify "$RUNNER_TEMP/flashcards-signer-canary.txt" \
+              --repo jae-labs/flashcards \
+              --signer-workflow "$1" \
+              --source-ref "$2" \
+              --deny-self-hosted-runners
+          }
+          for attempt in 1 2 3; do
+            if verify 'jae-labs/.github/.github/workflows/flashcards-release-attest.yml' 'refs/heads/ci/flashcards-signer-canary'; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]]; then
+              exit 1
+            fi
+            sleep "$((attempt * 3))"
+          done
+          if verify 'jae-labs/flashcards/.github/workflows/release.yml' 'refs/heads/ci/flashcards-signer-canary'; then
+            echo '::error::Scratch subject unexpectedly verifies as the old signer.'
+            exit 1
+          fi
+          if verify 'jae-labs/.github/.github/workflows/flashcards-release-attest.yml' refs/heads/main; then
+            echo '::error::Scratch subject unexpectedly verifies as a main-branch release.'
+            exit 1
+          fi
