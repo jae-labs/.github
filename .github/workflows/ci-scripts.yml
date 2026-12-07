@@ -1,0 +1,96 @@
+name: CI / Scripts
+on:
+  workflow_call:
+    secrets:
+      HONEYCOMB_API_KEY:
+        description: Optional Honeycomb CI telemetry key.
+        required: false
+permissions:
+  contents: read
+jobs:
+  checks:
+    name: CI validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Honeycomb Buildevents
+        if: env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'))
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # ratchet:honeycombio/gha-buildevents@v4.0.0
+        with:
+          apikey: ${{ env.HONEYCOMB_API_KEY }}
+          dataset: gha-builds
+          status: ${{ job.status }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Lint GitHub Actions workflows
+        run: |
+          archive="$RUNNER_TEMP/actionlint-1.7.12.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+
+      - name: Lint changed Markdown
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          # The PR checkout is a merge commit; its first parent is the base.
+          git diff --name-only -z --no-renames --diff-filter=AMT HEAD^1 HEAD -- \
+            ':(icase,glob)**/*.md' ':(icase,glob)**/*.markdown' > "$RUNNER_TEMP/changed-markdown"
+          files=()
+          while IFS= read -r -d '' path; do
+            if [[ -f "$path" && ! -L "$path" ]]; then
+              files+=(":$path")
+            fi
+          done < "$RUNNER_TEMP/changed-markdown"
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo 'No changed Markdown files to lint.'
+            exit 0
+          fi
+          npx --yes --package markdownlint-cli2@0.18.1 -- markdownlint-cli2 --no-globs -- "${files[@]}"
+
+      - name: Check shell syntax
+        run: |
+          for script in ./*.sh; do
+            bash -n "$script"
+          done
+      - name: Run ShellCheck
+        run: shellcheck --severity=error ./*.sh
+
+  security:
+    name: Security
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    uses: ./.github/workflows/ci-security.yml
+
+  ci-gate:
+    name: CI Gate
+    if: ${{ always() }}
+    needs: [checks, security]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all CI jobs to succeed
+        uses: jae-labs/.github/.github/actions/ci-gate-results@55d82a01c65e92684ae20996fd7ae35875125e34
+        with:
+          expected: >-
+            {
+              "checks": "success",
+              "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+            }
+          actual: >-
+            {
+              "checks": "${{ needs.checks.result }}",
+              "security": "${{ needs.security.result }}"
+            }

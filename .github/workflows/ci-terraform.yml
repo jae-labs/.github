@@ -1,0 +1,534 @@
+name: Terraform CI
+
+on:
+  workflow_call:
+    secrets:
+      HONEYCOMB_API_KEY:
+        description: Optional Honeycomb ingest key for trusted CI runs only.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  actionlint:
+    name: GitHub Actions Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record CI job start for Buildevents
+        id: honeycomb_job_started
+        continue-on-error: true
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: printf 'epoch=%s\n' "$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Run actionlint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          # actionlint does not yet recognize GitHub's concurrency queue property.
+          "$(go env GOPATH)/bin/actionlint" -ignore '^unexpected key "queue" for "concurrency" section'
+
+      - name: Lint changed Markdown
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          # The PR checkout is a merge commit; its first parent is the base.
+          git diff --name-only -z --no-renames --diff-filter=AMT HEAD^1 HEAD -- \
+            ':(icase,glob)**/*.md' ':(icase,glob)**/*.markdown' > "$RUNNER_TEMP/changed-markdown"
+          files=()
+          while IFS= read -r -d '' path; do
+            if [[ -f "$path" && ! -L "$path" ]]; then
+              files+=(":$path")
+            fi
+          done < "$RUNNER_TEMP/changed-markdown"
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo 'No changed Markdown files to lint.'
+            exit 0
+          fi
+          npx --yes --package markdownlint-cli2@0.18.1 -- markdownlint-cli2 --no-globs -- "${files[@]}"
+
+      - name: Test CI gate diagnostics
+        run: python3 -m unittest discover -s scripts -v
+
+      - name: Set up Honeycomb Buildevents
+        id: honeycomb_buildevents
+        if: >-
+          ${{ !cancelled() && env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]')) }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # ratchet:honeycombio/gha-buildevents@v4.0.0
+        with:
+          apikey: ${{ env.HONEYCOMB_API_KEY }}
+          dataset: gha-builds
+          send-init-event: 'false'
+
+      - name: Publish Honeycomb job timing
+        if: ${{ !cancelled() && steps.honeycomb_buildevents.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+          CI_JOB_START: ${{ steps.honeycomb_job_started.outputs.epoch }}
+          CI_JOB_RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          case "$CI_JOB_RESULT" in success|failure) ;; *) exit 0 ;; esac
+          [[ "$CI_JOB_START" =~ ^[0-9]+$ ]] || exit 0
+          # The upstream action's trace is shared by all jobs in the workflow.
+          # Emit a distinct job root and keep its GitHub metadata in the event.
+          trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | sha256sum 2>/dev/null | cut -c1-32) ||
+            trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | shasum -a 256 | cut -c1-32)
+          printf '\njob.status=%s\nci.signal=job\n' "$CI_JOB_RESULT" >> "$BUILDEVENT_FILE"
+          buildevents build "$trace_id" "$CI_JOB_START" "$CI_JOB_RESULT"
+
+  # --- TERRAFORM JOBS ---
+  tf-fmt:
+    name: Terraform Format Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record CI job start for Buildevents
+        id: honeycomb_job_started
+        continue-on-error: true
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: printf 'epoch=%s\n' "$(date +%s)" >> "$GITHUB_OUTPUT"
+
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # ratchet:hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_version: "~> 1.5"
+
+      - name: Check Formatting
+        run: terraform fmt -check -recursive .
+
+      - name: Set up Honeycomb Buildevents
+        id: honeycomb_buildevents
+        if: >-
+          ${{ !cancelled() && env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]')) }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # ratchet:honeycombio/gha-buildevents@v4.0.0
+        with:
+          apikey: ${{ env.HONEYCOMB_API_KEY }}
+          dataset: gha-builds
+          send-init-event: 'false'
+
+      - name: Publish Honeycomb job timing
+        if: ${{ !cancelled() && steps.honeycomb_buildevents.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+          CI_JOB_START: ${{ steps.honeycomb_job_started.outputs.epoch }}
+          CI_JOB_RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          case "$CI_JOB_RESULT" in success|failure) ;; *) exit 0 ;; esac
+          [[ "$CI_JOB_START" =~ ^[0-9]+$ ]] || exit 0
+          # The upstream action's trace is shared by all jobs in the workflow.
+          # Emit a distinct job root and keep its GitHub metadata in the event.
+          trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | sha256sum 2>/dev/null | cut -c1-32) ||
+            trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | shasum -a 256 | cut -c1-32)
+          printf '\njob.status=%s\nci.signal=job\n' "$CI_JOB_RESULT" >> "$BUILDEVENT_FILE"
+          buildevents build "$trace_id" "$CI_JOB_START" "$CI_JOB_RESULT"
+
+  tf-tflint:
+    name: Terraform Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record CI job start for Buildevents
+        id: honeycomb_job_started
+        continue-on-error: true
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: printf 'epoch=%s\n' "$(date +%s)" >> "$GITHUB_OUTPUT"
+
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # ratchet:terraform-linters/setup-tflint@v6.3.2
+        with:
+          tflint_version: latest
+
+      - name: Run TFLint
+        run: tflint --recursive --config="$GITHUB_WORKSPACE/.tflint.hcl"
+
+      - name: Set up Honeycomb Buildevents
+        id: honeycomb_buildevents
+        if: >-
+          ${{ !cancelled() && env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]')) }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # ratchet:honeycombio/gha-buildevents@v4.0.0
+        with:
+          apikey: ${{ env.HONEYCOMB_API_KEY }}
+          dataset: gha-builds
+          send-init-event: 'false'
+
+      - name: Publish Honeycomb job timing
+        if: ${{ !cancelled() && steps.honeycomb_buildevents.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+          CI_JOB_START: ${{ steps.honeycomb_job_started.outputs.epoch }}
+          CI_JOB_RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          case "$CI_JOB_RESULT" in success|failure) ;; *) exit 0 ;; esac
+          [[ "$CI_JOB_START" =~ ^[0-9]+$ ]] || exit 0
+          # The upstream action's trace is shared by all jobs in the workflow.
+          # Emit a distinct job root and keep its GitHub metadata in the event.
+          trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | sha256sum 2>/dev/null | cut -c1-32) ||
+            trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | shasum -a 256 | cut -c1-32)
+          printf '\njob.status=%s\nci.signal=job\n' "$CI_JOB_RESULT" >> "$BUILDEVENT_FILE"
+          buildevents build "$trace_id" "$CI_JOB_START" "$CI_JOB_RESULT"
+
+  tf-validate:
+    name: Terraform Validate
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        module:
+          - github
+          - cloudflare
+          - doppler
+          - oci
+          - tailscale
+          - sentry
+          - honeycomb
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    steps:
+      - name: Record CI job start for Buildevents
+        id: honeycomb_job_started
+        continue-on-error: true
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: printf 'epoch=%s\n' "$(date +%s)" >> "$GITHUB_OUTPUT"
+
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+
+      - name: Read pinned Terraform version
+        id: terraform-version
+        shell: bash
+        run: |
+          version="$(< ../.terraform-version)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # ratchet:hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_version: ${{ steps.terraform-version.outputs.version }}
+
+      - name: Terraform Init
+        run: terraform init -backend=false -lockfile=readonly -lock-timeout=5m
+
+      - name: Add Linux checksum for validation
+        run: terraform providers lock -platform=linux_amd64
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      - name: Set up Honeycomb Buildevents
+        id: honeycomb_buildevents
+        if: >-
+          ${{ !cancelled() && env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]')) }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # ratchet:honeycombio/gha-buildevents@v4.0.0
+        with:
+          apikey: ${{ env.HONEYCOMB_API_KEY }}
+          dataset: gha-builds
+          send-init-event: 'false'
+          matrix-key: ${{ matrix.module }}
+
+      - name: Publish Honeycomb job timing
+        if: ${{ !cancelled() && steps.honeycomb_buildevents.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+          CI_JOB_START: ${{ steps.honeycomb_job_started.outputs.epoch }}
+          CI_JOB_RESULT: ${{ job.status }}
+          CI_MATRIX: ${{ matrix.module }}
+        run: |
+          set -euo pipefail
+          case "$CI_JOB_RESULT" in success|failure) ;; *) exit 0 ;; esac
+          [[ "$CI_JOB_START" =~ ^[0-9]+$ ]] || exit 0
+          # The upstream action's trace is shared by all jobs in the workflow.
+          # Emit a distinct job root and keep its GitHub metadata in the event.
+          trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | sha256sum 2>/dev/null | cut -c1-32) ||
+            trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | shasum -a 256 | cut -c1-32)
+          printf '\njob.status=%s\nci.signal=job\n' "$CI_JOB_RESULT" >> "$BUILDEVENT_FILE"
+          buildevents build "$trace_id" "$CI_JOB_START" "$CI_JOB_RESULT"
+
+  security:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/ci-security.yml
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    with:
+      codeql-languages: '["actions", "javascript", "python"]'
+
+  terraform-misconfiguration:
+    if: github.event_name == 'pull_request'
+    name: Terraform misconfiguration report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout pull request merge commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Report on changed Terraform modules
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          scratch=$(mktemp -d "$RUNNER_TEMP/trivy-terraform.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git diff --name-only --no-renames -z "$BASE_SHA" "$GITHUB_SHA" > "$scratch/changed"
+
+          declare -A modules=()
+          workflow_changed=false
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .github/workflows/ci.yml)
+                workflow_changed=true ;;
+              *.tf|*.tf.json)
+                module=${path%%/*}
+                case "$module" in
+                  github|cloudflare|doppler|oci|tailscale|sentry|honeycomb)
+                    if [[ -d "$module" && ! -L "$module" ]]; then
+                      modules["$module"]=1
+                    fi ;;
+                esac ;;
+            esac
+          done < "$scratch/changed"
+
+          if (( ${#modules[@]} == 0 )) && [[ "$workflow_changed" == false ]]; then
+            echo "No supported Terraform modules changed."
+            exit 0
+          fi
+
+          curl -fsSL --retry 3 -o "$scratch/trivy.tar.gz"             https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          printf '%s  %s\n' c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 "$scratch/trivy.tar.gz" | sha256sum --check
+          tar -xzf "$scratch/trivy.tar.gz" -C "$scratch" trivy
+
+          # Work outside the checkout; give Trivy no network after installation.
+          cd "$scratch"
+          mkdir -p "$scratch/home/.trivy/modules"
+          # Fail closed if the hosted runner cannot create an isolated network namespace.
+          sudo --non-interactive unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- true
+          scan() {
+            local target=$1
+            if ! {
+              sudo --non-interactive unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+                env -i HOME="$scratch/home" PATH=/usr/bin:/bin \
+                "$scratch/trivy" config --cache-dir "$scratch/cache" --skip-version-check \
+                --skip-check-update --tf-exclude-downloaded-modules --misconfig-scanners terraform \
+                --exit-code 0 --format json --output "$scratch/report.json" "$target"
+            } > "$scratch/scanner.log" 2>&1; then
+              echo "::error::Trivy did not complete the Terraform scan. Raw output is withheld." >&2
+              return 1
+            fi
+            jq -er '
+              if (.SchemaVersion != 2 or ((.Results // []) | type) != "array") then
+                error("Unexpected Trivy report format")
+              else
+                [.Results[]?.Misconfigurations[]? | .Severity] as $severity
+                | [($severity | length),
+                   ($severity | map(select(. == "HIGH" or . == "CRITICAL")) | length)]
+                | @tsv
+              end
+            ' "$scratch/report.json"
+          }
+
+          if [[ "$workflow_changed" == true ]]; then
+            mkdir "$scratch/smoke"
+            printf 'locals { example = "static smoke test" }\n' > "$scratch/smoke/main.tf"
+            if ! smoke_counts=$(scan "$scratch/smoke"); then
+              # Only the generated fixture can produce public diagnostic logs.
+              cat "$scratch/scanner.log" >&2
+              exit 1
+            fi
+            [[ "$smoke_counts" == $'0\t0' ]]
+            # Verify the same static path against one real root, without disclosing any findings.
+            [[ -d "$GITHUB_WORKSPACE/github" && ! -L "$GITHUB_WORKSPACE/github" ]]
+            scan "$GITHUB_WORKSPACE/github" > /dev/null
+            echo "Offline Trivy smoke tests passed on the generated fixture and tracked github module."
+          fi
+          if (( ${#modules[@]} == 0 )); then
+            echo "No supported Terraform modules changed."
+            exit 0
+          fi
+
+          {
+            echo '### Terraform misconfigurations (report only)'
+            echo
+            echo '| Module | Findings | High or critical |'
+            echo '| --- | ---: | ---: |'
+          } >> "$GITHUB_STEP_SUMMARY"
+          for module in github cloudflare doppler oci tailscale sentry honeycomb; do
+            if [[ ${modules[$module]:-} == 1 ]]; then
+              counts=$(scan "$GITHUB_WORKSPACE/$module")
+              IFS=$'\t' read -r total high <<< "$counts"
+              printf '| %s | %s | %s |\n' "$module" "$total" "$high" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read
+    name: Review dependency changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Identify applicable changes
+        id: changes
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git diff --name-only -z "$BASE_SHA" "$GITHUB_SHA" -- \
+            ':(glob)**/.terraform.lock.hcl' .github/workflows/ci.yml > "$RUNNER_TEMP/dependency-review-changes"
+          if [[ -s "$RUNNER_TEMP/dependency-review-changes" ]]; then
+            echo 'applicable=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'applicable=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Review new high and critical advisories
+        if: steps.changes.outputs.applicable == 'true'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          base-ref: ${{ github.event.pull_request.base.sha }}
+          head-ref: ${{ github.event.pull_request.head.sha }}
+          fail-on-severity: high
+          fail-on-scopes: runtime, development, unknown
+          license-check: true
+          comment-summary-in-pr: never
+          retry-on-snapshot-warnings: true
+          retry-on-snapshot-warnings-timeout: 180
+
+  ci-gate:
+    name: CI Gate
+    if: ${{ always() }}
+    needs: [actionlint, tf-fmt, tf-tflint, tf-validate, security, terraform-misconfiguration, dependency-review]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Record CI job start for Buildevents
+        id: honeycomb_job_started
+        continue-on-error: true
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: printf 'epoch=%s\n' "$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Require all CI jobs to succeed
+        uses: jae-labs/.github/.github/actions/ci-gate-results@55d82a01c65e92684ae20996fd7ae35875125e34
+        with:
+          expected: >-
+            {
+              "actionlint": "success",
+              "tf-fmt": "success",
+              "tf-tflint": "success",
+              "tf-validate": "success",
+              "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "terraform-misconfiguration": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "dependency-review": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+            }
+          actual: >-
+            {
+              "actionlint": "${{ needs.actionlint.result }}",
+              "tf-fmt": "${{ needs.tf-fmt.result }}",
+              "tf-tflint": "${{ needs.tf-tflint.result }}",
+              "tf-validate": "${{ needs.tf-validate.result }}",
+              "security": "${{ needs.security.result }}",
+              "terraform-misconfiguration": "${{ needs.terraform-misconfiguration.result }}",
+              "dependency-review": "${{ needs.dependency-review.result }}"
+            }
+
+      - name: Set up Honeycomb Buildevents
+        id: honeycomb_buildevents
+        if: >-
+          ${{ !cancelled() && env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]')) }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # ratchet:honeycombio/gha-buildevents@v4.0.0
+        with:
+          apikey: ${{ env.HONEYCOMB_API_KEY }}
+          dataset: gha-builds
+          send-init-event: 'false'
+
+      - name: Publish Honeycomb job timing
+        if: ${{ !cancelled() && steps.honeycomb_buildevents.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+          CI_JOB_START: ${{ steps.honeycomb_job_started.outputs.epoch }}
+          CI_JOB_RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          case "$CI_JOB_RESULT" in success|failure) ;; *) exit 0 ;; esac
+          [[ "$CI_JOB_START" =~ ^[0-9]+$ ]] || exit 0
+          # The upstream action's trace is shared by all jobs in the workflow.
+          # Emit a distinct job root and keep its GitHub metadata in the event.
+          trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | sha256sum 2>/dev/null | cut -c1-32) ||
+            trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | shasum -a 256 | cut -c1-32)
+          printf '\njob.status=%s\nci.signal=job\n' "$CI_JOB_RESULT" >> "$BUILDEVENT_FILE"
+          buildevents build "$trace_id" "$CI_JOB_START" "$CI_JOB_RESULT"

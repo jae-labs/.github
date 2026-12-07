@@ -1,0 +1,231 @@
+name: Tools CI
+on:
+  workflow_call:
+    secrets:
+      HONEYCOMB_API_KEY:
+        required: false
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Record CI job start for Buildevents
+        id: honeycomb_job_started
+        continue-on-error: true
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: printf 'epoch=%s\n' "$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Check Honeycomb configuration
+        id: honeycomb
+        env:
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+        run: |
+          if [ -n "$HONEYCOMB_API_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Lint GitHub Actions workflows
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Lint changed Markdown
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git diff --name-only -z --no-renames --diff-filter=AMT "$BASE_SHA" HEAD -- \
+            ':(icase,glob)**/*.md' ':(icase,glob)**/*.markdown' > "$RUNNER_TEMP/changed-markdown"
+          files=()
+          while IFS= read -r -d '' path; do
+            if [[ -f "$path" && ! -L "$path" ]]; then
+              files+=(":$path")
+            fi
+          done < "$RUNNER_TEMP/changed-markdown"
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo 'No changed Markdown files to lint.'
+            exit 0
+          fi
+          npx --yes --package markdownlint-cli2@0.18.1 -- markdownlint-cli2 --no-globs -- "${files[@]}"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - run: npm ci
+      - run: node --test tests/ci-tools.test.mjs
+      - run: npm run check
+        env:
+          TOOLS_BUNDLE_MANIFEST: ${{ (github.event_name == 'pull_request') && '1' || '0' }}
+      - name: Check out the exact PR base
+        if: ${{ github.event_name == 'pull_request' }}
+        id: bundle-base-checkout
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .bundle-base
+          persist-credentials: false
+      - name: Build the exact PR base for bundle measurement
+        if: ${{ (github.event_name == 'pull_request') && steps.bundle-base-checkout.outcome == 'success' }}
+        id: bundle-base-build
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: .bundle-base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          TOOLS_BUNDLE_MANIFEST: '1'
+        run: |
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          npm ci
+          if grep -Fq TOOLS_BUNDLE_MANIFEST vite.config.ts; then
+            npm run build
+          else
+            # Legacy base: the same build command, enabling only the Vite manifest.
+            test "$(node -p "require('./package.json').scripts.build")" = 'vite build && node build.mjs'
+            npm exec -- vite build --manifest
+            node build.mjs
+          fi
+      - name: Report bundle size changes
+        if: ${{ github.event_name == 'pull_request' }}
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASELINE_OUTCOME: ${{ steps.bundle-base-build.outcome }}
+        run: |
+          if ! node scripts/report-bundle-size.mjs dist .bundle-base/dist; then
+            echo "## Bundle sizes unavailable (report only)" >> "$GITHUB_STEP_SUMMARY"
+            echo "The current build could not be measured. No size delta was calculated." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Set up Honeycomb Buildevents
+        id: honeycomb_buildevents
+        if: >-
+          ${{ !cancelled() && env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]')) }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # ratchet:honeycombio/gha-buildevents@v4.0.0
+        with:
+          apikey: ${{ env.HONEYCOMB_API_KEY }}
+          dataset: gha-builds
+          send-init-event: 'false'
+
+      - name: Publish Honeycomb job timing
+        if: ${{ !cancelled() && steps.honeycomb_buildevents.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+          CI_JOB_START: ${{ steps.honeycomb_job_started.outputs.epoch }}
+          CI_JOB_RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          case "$CI_JOB_RESULT" in success|failure) ;; *) exit 0 ;; esac
+          [[ "$CI_JOB_START" =~ ^[0-9]+$ ]] || exit 0
+          # The upstream action's trace is shared by all jobs in the workflow.
+          # Emit a distinct job root and keep its GitHub metadata in the event.
+          trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | sha256sum 2>/dev/null | cut -c1-32) ||
+            trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | shasum -a 256 | cut -c1-32)
+          printf '\njob.status=%s\nci.signal=job\n' "$CI_JOB_RESULT" >> "$BUILDEVENT_FILE"
+          buildevents build "$trace_id" "$CI_JOB_START" "$CI_JOB_RESULT"
+
+  security:
+    name: Security
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/ci-security.yml
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    with:
+      codeql-languages: '["actions","javascript"]'
+      codeql-timeout-minutes: 25
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/dependency-review-shared.yml
+    with:
+      paths: |-
+        package.json
+        package-lock.json
+        .github/workflows/ci.yml
+
+  ci-gate:
+    name: CI Gate
+    if: ${{ always() }}
+    needs: [check, security, dependency-review]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Record CI job start for Buildevents
+        id: honeycomb_job_started
+        continue-on-error: true
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: printf 'epoch=%s\n' "$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Require all CI jobs to succeed
+        uses: jae-labs/.github/.github/actions/ci-gate-results@55d82a01c65e92684ae20996fd7ae35875125e34
+        with:
+          expected: >-
+            {
+              "check": "success",
+              "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "dependency-review": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+            }
+          actual: >-
+            {
+              "check": "${{ needs.check.result }}",
+              "security": "${{ needs.security.result }}",
+              "dependency-review": "${{ needs.dependency-review.result }}"
+            }
+
+      - name: Set up Honeycomb Buildevents
+        id: honeycomb_buildevents
+        if: >-
+          ${{ !cancelled() && env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]')) }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # ratchet:honeycombio/gha-buildevents@v4.0.0
+        with:
+          apikey: ${{ env.HONEYCOMB_API_KEY }}
+          dataset: gha-builds
+          send-init-event: 'false'
+
+      - name: Publish Honeycomb job timing
+        if: ${{ !cancelled() && steps.honeycomb_buildevents.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
+          CI_JOB_START: ${{ steps.honeycomb_job_started.outputs.epoch }}
+          CI_JOB_RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          case "$CI_JOB_RESULT" in success|failure) ;; *) exit 0 ;; esac
+          [[ "$CI_JOB_START" =~ ^[0-9]+$ ]] || exit 0
+          # The upstream action's trace is shared by all jobs in the workflow.
+          # Emit a distinct job root and keep its GitHub metadata in the event.
+          trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | sha256sum 2>/dev/null | cut -c1-32) ||
+            trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "${CI_MATRIX:-}" | shasum -a 256 | cut -c1-32)
+          printf '\njob.status=%s\nci.signal=job\n' "$CI_JOB_RESULT" >> "$BUILDEVENT_FILE"
+          buildevents build "$trace_id" "$CI_JOB_START" "$CI_JOB_RESULT"

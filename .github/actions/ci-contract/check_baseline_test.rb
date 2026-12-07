@@ -20,6 +20,14 @@ def check_gate(workflow, filename, name)
     abort "#{filename}: the gate must always run without token permissions"
   end
   expected = jobs.keys - ['ci-gate']
+  if filename == 'ci-eufy.yml'
+    publish = jobs.fetch('publish-coverage')
+    unless Array(publish['needs']) == ['ci-gate'] &&
+           CIContract.expression(publish['if']) == CIContract::MAIN_PUSH
+      abort 'Eufy coverage publishing must run only on main after the gate.'
+    end
+    expected.delete('publish-coverage')
+  end
   needs = Array(gate.fetch('needs'))
   unless needs.sort == expected.sort
     abort "#{filename}: the gate must evaluate every job exactly once"
@@ -45,4 +53,18 @@ unless security_job.fetch('uses') == './.github/workflows/ci-security.yml' &&
        CIContract.expression(security_job.fetch('if')) == "github.event_name == 'pull_request'"
   abort 'CI Baseline must require the shared security workflow on pull requests.'
 end
-puts 'Central CI Baseline and Security contracts passed.'
+profiles = Dir.glob(File.expand_path('../../workflows/ci-*.yml', __dir__))
+profiles.each do |path|
+  name = File.basename(path)
+  next if %w[ci-baseline.yml ci-security.yml].include?(name)
+
+  profile = reusable_workflow(name)
+  check_gate(profile, name, 'CI Gate')
+  jobs = profile.fetch('jobs')
+  security = jobs.values.select { |job| job['uses'] == './.github/workflows/ci-security.yml' }
+  unless security.size == 1 &&
+         CIContract.expression(security.first['if']) == "github.event_name == 'pull_request'"
+    abort "#{name}: expected exactly one required shared security lane for pull requests"
+  end
+end
+puts 'Central CI profile contracts passed.'
