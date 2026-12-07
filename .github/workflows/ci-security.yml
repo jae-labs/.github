@@ -58,10 +58,13 @@ jobs:
         with:
           language: ${{ matrix.language }}
 
+  stable-releases:
+    uses: ./.github/workflows/stable-releases-reusable.yml
+
   ci-gate:
     name: Security Gate
     if: ${{ always() }}
-    needs: [security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-delta]
+    needs: [security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-delta, stable-releases]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -75,7 +78,8 @@ jobs:
               "pr-security-advisory": "success",
               "pr-license-report": "success",
               "workflow-audit": "success",
-              "codeql-delta": "success"
+              "codeql-delta": "success",
+              "stable-releases": "success"
             }
           actual: >-
             {
@@ -83,5 +87,6 @@ jobs:
               "pr-security-advisory": "${{ needs.pr-security-advisory.result }}",
               "pr-license-report": "${{ needs.pr-license-report.result }}",
               "workflow-audit": "${{ needs.workflow-audit.result }}",
-              "codeql-delta": "${{ needs.codeql-delta.result }}"
+              "codeql-delta": "${{ needs.codeql-delta.result }}",
+              "stable-releases": "${{ needs.stable-releases.result }}"
             }

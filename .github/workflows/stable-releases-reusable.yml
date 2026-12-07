@@ -1,0 +1,22 @@
+name: Stable Releases
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Stable releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jae-labs/.github/.github/actions/stable-releases@1b06d858b0dcc8102c38ca542c3900fc580c79b5
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          candidate-sha: ${{ github.sha }}
