@@ -9,10 +9,7 @@ export function scanState(runs, checks, revision) {
   const relevantRuns = runs.filter(run =>
     run.head_sha === revision.sha &&
     run.path === managedPath &&
-    (revision.pr
-      ? run.event === 'dynamic' && run.head_branch === 'refs/pull/' + revision.pr + '/head'
-      : ['dynamic', 'merge_group'].includes(run.event) &&
-        [revision.ref, revision.ref.replace(/^refs\/heads\//, '')].includes(run.head_branch)));
+    run.event === 'dynamic' && run.head_branch === 'refs/pull/' + revision.pr + '/head');
   const scan = relevantRuns.sort((a, b) => b.id - a.id)[0];
   const result = checks.filter(check =>
     check.head_sha === revision.sha &&
@@ -28,14 +25,9 @@ export function scanState(runs, checks, revision) {
 async function main() {
   const name = process.env.GITHUB_EVENT_NAME;
   const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
-  const revision = name === 'pull_request'
-    ? { sha: event.pull_request?.head?.sha, pr: event.number }
-    : { sha: event.merge_group?.head_sha, ref: event.merge_group?.head_ref };
-  if (!shaPattern.test(revision.sha) ||
-      (name === 'pull_request' ? !Number.isSafeInteger(revision.pr)
-        : name !== 'merge_group' || !revision.ref?.startsWith('refs/heads/gh-readonly-queue/') ||
-          revision.sha !== process.env.GITHUB_SHA)) {
-    throw new Error('No valid PR or merge-group revision.');
+  const revision = { sha: event.pull_request?.head?.sha, pr: event.number };
+  if (name !== 'pull_request' || !shaPattern.test(revision.sha) || !Number.isSafeInteger(revision.pr)) {
+    throw new Error('No valid pull request revision.');
   }
 
   const repo = process.env.GITHUB_REPOSITORY;
