@@ -81,6 +81,7 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -p test_security_delta.py
       - run: node --test .github/actions/codeql-verify/check-codeql.test.mjs .github/actions/codeql-delta/compare-codeql.test.mjs
+      - run: node --test .github/actions/ci-gate-results/check-results.test.mjs
 
   pr-security-advisory:
     if: github.event_name == 'pull_request'
