@@ -1,0 +1,214 @@
+name: Organization CI (homebrew-formulae)
+on:
+  workflow_call:
+    secrets:
+      HONEYCOMB_API_KEY:
+        description: Optional Honeycomb key for trusted CI runs only.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: CI validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Honeycomb Buildevents
+        if: env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'))
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # ratchet:honeycombio/gha-buildevents@v4.0.0
+        with:
+          apikey: ${{ env.HONEYCOMB_API_KEY }}
+          dataset: gha-builds
+          status: ${{ job.status }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Lint GitHub Actions workflows
+        run: |
+          archive="$RUNNER_TEMP/actionlint-1.7.12.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+
+      - name: Lint changed Markdown
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --name-only -z --no-renames --diff-filter=AMT "$BASE_SHA" HEAD -- \
+            ':(icase,glob)**/*.md' ':(icase,glob)**/*.markdown' > "$RUNNER_TEMP/changed-markdown"
+          files=()
+          while IFS= read -r -d '' path; do
+            if [[ -f "$path" && ! -L "$path" ]]; then
+              files+=(":$path")
+            fi
+          done < "$RUNNER_TEMP/changed-markdown"
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo 'No changed Markdown files to lint.'
+            exit 0
+          fi
+          npx --yes --package markdownlint-cli2@0.18.1 -- markdownlint-cli2 --no-globs -- "${files[@]}"
+
+      - name: Check Ruby formula syntax
+        run: |
+          while IFS= read -r -d '' formula; do
+            ruby -c "$formula"
+          done < <(git ls-files -z '*.rb')
+      - name: Verify Flashcards release checksums and provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import re
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          formula = Path("flashcards.rb").read_text()
+          tag_pattern = r"v[0-9]+\.[0-9]+\.[0-9]+(?:[.-][A-Za-z0-9]+)*"
+          asset_url = rf"https://github\.com/jae-labs/flashcards/releases/download/{tag_pattern}/flashcards-darwin-(?:arm64|amd64)"
+          assets = re.findall(rf"""^ +url "({asset_url})"\n +sha256 (['"])([0-9a-f]{{64}})\2$""", formula, re.M)
+          if len(assets) != 2:
+              raise SystemExit("Expected two SHA-256-pinned Flashcards assets")
+          tags = {url.rsplit("/", 2)[-2] for url, _, _ in assets}
+          if len(tags) != 1:
+              raise SystemExit("The macOS assets must come from the same Flashcards tag")
+          tag = tags.pop()
+          release_url = f"https://github.com/jae-labs/flashcards/releases/download/{tag}"
+          expected = {f"{release_url}/flashcards-darwin-{arch}" for arch in ("arm64", "amd64")}
+          if {url for url, _, _ in assets} != expected:
+              raise SystemExit("Expected the two exact macOS assets for the Flashcards tag")
+          # Older formula revisions may explicitly specify the version; it must agree with the URLs.
+          declarations = re.findall(r"^ +version\b.*$", formula, re.M)
+          if declarations:
+              quoted_tag = re.fullmatch(rf""" +version (['"])(v?{tag_pattern[1:]})\1""", declarations[0])
+              if len(declarations) != 1 or not quoted_tag or f"v{quoted_tag[2].removeprefix('v')}" != tag:
+                  raise SystemExit("Explicit formula version does not match the Flashcards tag")
+          # Only releases already published before the provenance rollout are checksum-only.
+          legacy_tags = {f"v0.0.{patch}" for patch in range(1, 11)}
+          with tempfile.TemporaryDirectory() as temp:
+              verifier = None
+              if tag not in legacy_tags:
+                  # Pin the verifier independently of runner image updates.
+                  archive = Path(temp) / "gh.tar.gz"
+                  subprocess.run([
+                      "curl", "--fail", "--location", "--silent", "--show-error", "--retry", "3",
+                      "--output", str(archive),
+                      "https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_linux_amd64.tar.gz",
+                  ], check=True)
+                  with archive.open("rb") as stream:
+                      if hashlib.file_digest(stream, "sha256").hexdigest() != "a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033":
+                          raise SystemExit("GitHub CLI checksum mismatch")
+                  subprocess.run([
+                      "tar", "-xzf", str(archive), "-C", temp, "--strip-components=2",
+                      "gh_2.106.0_linux_amd64/bin/gh",
+                  ], check=True)
+                  verifier = str(Path(temp) / "gh")
+              for index, (url, _, digest) in enumerate(assets):
+                  target = Path(temp) / str(index)
+                  subprocess.run(["curl", "--fail", "--location", "--silent", "--show-error", "--retry", "3", "--output", str(target), url], check=True)
+                  actual = hashlib.file_digest(target.open("rb"), "sha256").hexdigest()
+                  if actual != digest:
+                      raise SystemExit(f"Checksum mismatch: {url}")
+                  if verifier is not None:
+                      subprocess.run([
+                          verifier, "attestation", "verify", str(target),
+                          "--repo", "jae-labs/flashcards",
+                          "--signer-workflow", "jae-labs/flashcards/.github/workflows/release.yml",
+                          "--source-ref", "refs/heads/main",
+                          "--deny-self-hosted-runners",
+                      ], check=True)
+              if tag in legacy_tags:
+                  print(f"{tag}: verified both checksums; this release predates build attestations.")
+          PY
+
+  pr-security:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/ci-security.yml
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    with:
+      codeql-languages: '["actions","ruby"]'
+
+  changed-paths:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      formula: ${{ steps.paths.outputs.formula }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: paths
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          # Exit 1 means a real diff; any other nonzero status is an error.
+          check() {
+            local key="$1" rc=0
+            shift
+            git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- "$@" || rc=$?
+            case "$rc" in
+              0) echo "$key=false" >> "$GITHUB_OUTPUT" ;;
+              1) echo "$key=true" >> "$GITHUB_OUTPUT" ;;
+              *) return "$rc" ;;
+            esac
+          }
+          check formula '*.rb' '.github/workflows/formula-audit.yml' '.github/workflows/ci.yml'
+
+  formula-audit:
+    needs: changed-paths
+    if: needs.changed-paths.outputs.formula == 'true'
+    uses: ./.github/workflows/homebrew-formula-audit.yml
+
+  ci-gate:
+    name: Profile validation
+    if: ${{ always() }}
+    needs: [checks, pr-security, changed-paths, formula-audit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Validate changed-path results
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          FORMULA_CHANGED: ${{ needs.changed-paths.outputs.formula }}
+        run: |
+          [[ $FORMULA_CHANGED == 'true' || $FORMULA_CHANGED == 'false' ]] || { echo '::error::Missing or invalid formula changed-path result'; exit 1; }
+
+      - name: Require all CI jobs to succeed
+        uses: jae-labs/.github/.github/actions/ci-gate-results@55d82a01c65e92684ae20996fd7ae35875125e34
+        with:
+          expected: >-
+            {
+              "checks": "success",
+              "pr-security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "changed-paths": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "formula-audit": "${{ github.event_name == 'pull_request' && needs.changed-paths.outputs.formula == 'true' && 'success' || 'skipped' }}"
+            }
+          actual: >-
+            {
+              "checks": "${{ needs.checks.result }}",
+              "pr-security": "${{ needs.pr-security.result }}",
+              "changed-paths": "${{ needs.changed-paths.result }}",
+              "formula-audit": "${{ needs.formula-audit.result }}"
+            }

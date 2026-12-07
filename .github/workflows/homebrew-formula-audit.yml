@@ -1,0 +1,49 @@
+name: Homebrew formula audit
+on:
+  workflow_call:
+    secrets:
+      HONEYCOMB_API_KEY:
+        description: Optional Honeycomb key for trusted runs only.
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: formula-audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Audit Flashcards formula
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+    steps:
+      - name: Honeycomb Buildevents
+        if: env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'))
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # ratchet:honeycombio/gha-buildevents@v4.0.0
+        with:
+          apikey: ${{ env.HONEYCOMB_API_KEY }}
+          dataset: gha-builds
+          status: ${{ job.status }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Audit the formula from this checkout
+        run: |
+          brew tap-new ci/local-audit --no-git
+          cp flashcards.rb "$(brew --repository ci/local-audit)/Formula/flashcards.rb"
+          XDG_CONFIG_HOME=$(mktemp -d "$RUNNER_TEMP/brew-audit-config.XXXXXX")
+          export XDG_CONFIG_HOME
+          # Trust only the checked-out formula, in this job's temporary config.
+          brew trust --formula ci/local-audit/flashcards
+          brew audit --formula ci/local-audit/flashcards
