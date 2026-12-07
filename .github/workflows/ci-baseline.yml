@@ -57,54 +57,20 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: git diff --check "$BASE_SHA"...HEAD
 
-  security-delta:
+  security:
     if: github.event_name == 'pull_request'
-    uses: jae-labs/.github/.github/workflows/security-delta-reusable.yml@d449f31d3130e9be84418e1151ad0bbcd6bf7966
-
-  pr-security-advisory:
-    if: github.event_name == 'pull_request'
-    uses: jae-labs/.github/.github/workflows/security-advisory-reusable.yml@226dd5886d955e7e74351369ec09401d051683a4
-
-  pr-license-report:
-    if: github.event_name == 'pull_request'
-    uses: jae-labs/.github/.github/workflows/license-report-reusable.yml@3de011aa6d2feb5e6067f70cd0dfd0659ea82783
-
-  workflow-audit:
-    if: github.event_name == 'pull_request'
-    uses: jae-labs/.github/.github/workflows/workflow-audit.yml@55d82a01c65e92684ae20996fd7ae35875125e34
-    with:
-      include-local-actions: ${{ inputs.include-local-actions }}
-
-  codeql-result:
-    name: Verify CodeQL result
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    uses: ./.github/workflows/ci-security.yml
     permissions:
       contents: read
       actions: read
       checks: read
-    steps:
-      - uses: jae-labs/.github/.github/actions/codeql-verify@55d82a01c65e92684ae20996fd7ae35875125e34
-        with:
-          github-token: ${{ github.token }}
-
-  codeql-delta:
-    name: CodeQL baseline comparison
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 18
-    permissions:
-      contents: read
-    steps:
-      - uses: jae-labs/.github/.github/actions/codeql-delta@55d82a01c65e92684ae20996fd7ae35875125e34
-        with:
-          language: actions
+    with:
+      include-local-actions: ${{ inputs.include-local-actions }}
 
   ci-gate:
     name: CI Gate
     if: ${{ always() }}
-    needs: [checks, security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-result, codeql-delta]
+    needs: [checks, security]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -115,20 +81,10 @@ jobs:
           expected: >-
             {
               "checks": "success",
-              "security-delta": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "pr-security-advisory": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "pr-license-report": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "workflow-audit": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "codeql-result": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "codeql-delta": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+              "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
             }
           actual: >-
             {
               "checks": "${{ needs.checks.result }}",
-              "security-delta": "${{ needs.security-delta.result }}",
-              "pr-security-advisory": "${{ needs.pr-security-advisory.result }}",
-              "pr-license-report": "${{ needs.pr-license-report.result }}",
-              "workflow-audit": "${{ needs.workflow-audit.result }}",
-              "codeql-result": "${{ needs.codeql-result.result }}",
-              "codeql-delta": "${{ needs.codeql-delta.result }}"
+              "security": "${{ needs.security.result }}"
             }
