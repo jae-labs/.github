@@ -181,13 +181,29 @@ jobs:
     permissions: {}
     steps:
       - name: Require all CI jobs to succeed
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          jq -e --arg event "$GITHUB_EVENT_NAME" '
-            .["checks"].result == "success" and
-            .["security-policy-tests"].result == "success" and
-            .["codeql-result"].result == (if $event == "pull_request" then "success" else "skipped" end) and
-            (del(.["checks"], .["security-policy-tests"], .["codeql-result"]) | all(.[]; .result ==
-              (if $event == "pull_request" then "success" else "skipped" end)))
-          ' <<< "$RESULTS" > /dev/null
+        uses: jae-labs/.github/.github/actions/ci-gate-results@5fac201bdffa66c98c9a083a3d9acecadc24cbdd
+        with:
+          expected: >-
+            {
+              "checks": "success",
+              "security-policy-tests": "success",
+              "security-delta": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "pr-security-advisory": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "pr-license-report": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "workflow-audit": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "codeql-result": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "codeql-delta": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "docs-links": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+            }
+          actual: >-
+            {
+              "checks": "${{ needs.checks.result }}",
+              "security-policy-tests": "${{ needs.security-policy-tests.result }}",
+              "security-delta": "${{ needs.security-delta.result }}",
+              "pr-security-advisory": "${{ needs.pr-security-advisory.result }}",
+              "pr-license-report": "${{ needs.pr-license-report.result }}",
+              "workflow-audit": "${{ needs.workflow-audit.result }}",
+              "codeql-result": "${{ needs.codeql-result.result }}",
+              "codeql-delta": "${{ needs.codeql-delta.result }}",
+              "docs-links": "${{ needs.docs-links.result }}"
+            }
