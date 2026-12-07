@@ -58,10 +58,25 @@ jobs:
         with:
           language: ${{ matrix.language }}
 
+  stable-releases:
+    name: Stable releases
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jae-labs/.github/.github/actions/stable-releases@3c8e940359f0adc65e1381d6a16e23c641c858c8
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          candidate-sha: ${{ github.sha }}
+
   ci-gate:
     name: Security Gate
     if: ${{ always() }}
-    needs: [security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-delta]
+    needs: [security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-delta, stable-releases]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -71,6 +86,7 @@ jobs:
         with:
           expected: >-
             {
+              "stable-releases": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
               "security-delta": "success",
               "pr-security-advisory": "success",
               "pr-license-report": "success",
@@ -79,6 +95,7 @@ jobs:
             }
           actual: >-
             {
+              "stable-releases": "${{ needs.stable-releases.result }}",
               "security-delta": "${{ needs.security-delta.result }}",
               "pr-security-advisory": "${{ needs.pr-security-advisory.result }}",
               "pr-license-report": "${{ needs.pr-license-report.result }}",
