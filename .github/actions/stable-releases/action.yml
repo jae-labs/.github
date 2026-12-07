@@ -1,0 +1,18 @@
+name: Stable releases
+description: Detect prerelease dependencies newly introduced by a pull request.
+inputs:
+  base-sha:
+    description: Full baseline commit SHA (must be present in the checkout).
+    required: true
+  candidate-sha:
+    description: Full candidate commit SHA (must be present in the checkout).
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Require stable releases
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        CANDIDATE_SHA: ${{ inputs.candidate-sha }}
+      run: python3 "$GITHUB_ACTION_PATH/check.py" --base "$BASE_SHA" --candidate "$CANDIDATE_SHA"
