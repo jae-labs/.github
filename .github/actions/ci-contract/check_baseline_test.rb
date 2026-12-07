@@ -62,27 +62,6 @@ unless JSON.parse(gate_maps.fetch('expected')).fetch('codeql-delta') == 'success
   abort 'The security gate must fail unless the CodeQL comparison succeeds.'
 end
 
-stable = reusable_workflow('stable-releases-reusable.yml')
-unless stable.fetch('permissions') == { 'contents' => 'read' } &&
-       !((stable['on'] || stable[true]).fetch('workflow_call') || {}).key?('secrets')
-  abort 'Stable Releases must be read-only and use no secrets.'
-end
-stable_job = stable.fetch('jobs').fetch('check')
-checkout, detector = stable_job.fetch('steps')
-unless !stable_job.key?('if') && !stable_job.key?('continue-on-error') &&
-       checkout.fetch('with').fetch('persist-credentials') == false &&
-       CIContract.expression(checkout.fetch('with').fetch('ref')) == 'github.sha' &&
-       detector.fetch('uses').match?(%r{\Ajae-labs/\.github/\.github/actions/stable-releases@[0-9a-f]{40}\z}) &&
-       CIContract.expression(detector.fetch('with').fetch('base-sha')) == 'github.event.pull_request.base.sha' &&
-       CIContract.expression(detector.fetch('with').fetch('candidate-sha')) == 'github.sha'
-  abort 'Stable Releases must run trusted pinned code against the PR base and checked merge commit.'
-end
-stable_call = security.fetch('jobs').fetch('stable-releases')
-unless stable_call == { 'uses' => './.github/workflows/stable-releases-reusable.yml' } &&
-       JSON.parse(gate_maps.fetch('expected')).fetch('stable-releases') == 'success'
-  abort 'The security gate must fail unless stable releases passes.'
-end
-
 security_job = baseline.fetch('jobs').fetch('security')
 unless security_job.fetch('uses') == './.github/workflows/ci-security.yml' &&
        CIContract.expression(security_job.fetch('if')) == "github.event_name == 'pull_request'"

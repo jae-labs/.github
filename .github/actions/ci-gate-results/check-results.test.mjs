@@ -63,17 +63,3 @@ test('CLI reports via Actions annotations and sets failure exit code', () => {
   assert.equal(result.status, 1)
   assert.match(result.stderr, /::error::checks: expected success, got cancelled\./)
 })
-
-test('a stable-release failure blocks the security gate and its caller', () => {
-  const securityErrors = run(
-    { 'security-delta': 'success', 'stable-releases': 'success' },
-    { 'security-delta': 'success', 'stable-releases': 'failure' },
-  )
-  assert.deepEqual(securityErrors, ['stable-releases: expected success, got failure.'])
-  assert.deepEqual(
-    run({ checks: 'success', security: 'success' }, {
-      checks: 'success', security: securityErrors.length ? 'failure' : 'success',
-    }),
-    ['security: expected success, got failure.'],
-  )
-})

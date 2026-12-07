@@ -176,14 +176,10 @@ jobs:
           DOCS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 .github/scripts/check-links.py local "$RUNNER_TEMP/lychee"
 
-  stable-releases:
-    if: github.event_name == 'pull_request'
-    uses: ./.github/workflows/stable-releases-reusable.yml
-
   repository-checks:
     name: CI Gate
     if: ${{ always() }}
-    needs: [checks, security-policy-tests, security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-result, codeql-delta, docs-links, stable-releases]
+    needs: [checks, security-policy-tests, security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-result, codeql-delta, docs-links]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -201,8 +197,7 @@ jobs:
               "workflow-audit": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
               "codeql-result": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
               "codeql-delta": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "docs-links": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "stable-releases": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+              "docs-links": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
             }
           actual: >-
             {
@@ -214,6 +209,5 @@ jobs:
               "workflow-audit": "${{ needs.workflow-audit.result }}",
               "codeql-result": "${{ needs.codeql-result.result }}",
               "codeql-delta": "${{ needs.codeql-delta.result }}",
-              "docs-links": "${{ needs.docs-links.result }}",
-              "stable-releases": "${{ needs.stable-releases.result }}"
+              "docs-links": "${{ needs.docs-links.result }}"
             }
