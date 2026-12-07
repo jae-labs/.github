@@ -1,0 +1,134 @@
+name: Organization CI
+on:
+  workflow_call:
+    inputs:
+      require-readme:
+        description: Require a non-empty README in repositories that opt in.
+        type: boolean
+        default: false
+      include-local-actions:
+        description: Include local action metadata in the workflow audit.
+        type: boolean
+        default: true
+    secrets:
+      HONEYCOMB_API_KEY:
+        description: Optional Honeycomb key for trusted CI runs only.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: CI validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Honeycomb Buildevents
+        if: env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'))
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # ratchet:honeycombio/gha-buildevents@v4.0.0
+        with:
+          apikey: ${{ env.HONEYCOMB_API_KEY }}
+          dataset: gha-builds
+          status: ${{ job.status }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Lint GitHub Actions workflows
+        run: |
+          archive="$RUNNER_TEMP/actionlint-1.7.12.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+
+      - name: Require a non-empty README
+        if: inputs.require-readme
+        run: test -s README.md
+      - name: Check pull request whitespace
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git diff --check "$BASE_SHA"...HEAD
+
+  security-delta:
+    if: github.event_name == 'pull_request'
+    uses: jae-labs/.github/.github/workflows/security-delta-reusable.yml@d449f31d3130e9be84418e1151ad0bbcd6bf7966
+
+  pr-security-advisory:
+    if: github.event_name == 'pull_request'
+    uses: jae-labs/.github/.github/workflows/security-advisory-reusable.yml@226dd5886d955e7e74351369ec09401d051683a4
+
+  pr-license-report:
+    if: github.event_name == 'pull_request'
+    uses: jae-labs/.github/.github/workflows/license-report-reusable.yml@3de011aa6d2feb5e6067f70cd0dfd0659ea82783
+
+  workflow-audit:
+    if: github.event_name == 'pull_request'
+    uses: jae-labs/.github/.github/workflows/workflow-audit.yml@55d82a01c65e92684ae20996fd7ae35875125e34
+    with:
+      include-local-actions: ${{ inputs.include-local-actions }}
+
+  codeql-result:
+    name: Verify CodeQL result
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: jae-labs/.github/.github/actions/codeql-verify@55d82a01c65e92684ae20996fd7ae35875125e34
+        with:
+          github-token: ${{ github.token }}
+
+  codeql-delta:
+    name: CodeQL baseline comparison
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    steps:
+      - uses: jae-labs/.github/.github/actions/codeql-delta@55d82a01c65e92684ae20996fd7ae35875125e34
+        with:
+          language: actions
+
+  ci-gate:
+    name: CI Gate
+    if: ${{ always() }}
+    needs: [checks, security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-result, codeql-delta]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all CI jobs to succeed
+        uses: jae-labs/.github/.github/actions/ci-gate-results@55d82a01c65e92684ae20996fd7ae35875125e34
+        with:
+          expected: >-
+            {
+              "checks": "success",
+              "security-delta": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "pr-security-advisory": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "pr-license-report": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "workflow-audit": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "codeql-result": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "codeql-delta": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+            }
+          actual: >-
+            {
+              "checks": "${{ needs.checks.result }}",
+              "security-delta": "${{ needs.security-delta.result }}",
+              "pr-security-advisory": "${{ needs.pr-security-advisory.result }}",
+              "pr-license-report": "${{ needs.pr-license-report.result }}",
+              "workflow-audit": "${{ needs.workflow-audit.result }}",
+              "codeql-result": "${{ needs.codeql-result.result }}",
+              "codeql-delta": "${{ needs.codeql-delta.result }}"
+            }
