@@ -37,7 +37,28 @@ jobs:
           curl -fsSL --retry 3 -o "$archive" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
           printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint"
+          # actionlint v1.7.12 does not recognize GitHub's concurrency.queue yet.
+          apply=.github/workflows/terraform-apply.yml
+          shopt -s nullglob
+          workflows=()
+          for workflow in .github/workflows/*.yml .github/workflows/*.yaml; do
+            if [[ "$workflow" != "$apply" ]]; then
+              workflows+=("$workflow")
+            fi
+          done
+          "$RUNNER_TEMP/actionlint" "${workflows[@]}"
+          "$RUNNER_TEMP/actionlint" \
+            -ignore '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$' \
+            "$apply"
+          ruby -ryaml -e '
+            expected = {
+              "group" => "terraform-execution-" + "$" + "{{ github.repository }}",
+              "cancel-in-progress" => false,
+              "queue" => "max"
+            }
+            actual = YAML.safe_load_file(ARGV.fetch(0)).dig("jobs", "apply", "concurrency")
+            abort "Terraform apply concurrency must queue all pending runs without cancellation." unless actual == expected
+          ' "$apply"
 
       - name: Test CI workflow contract
         run: |
