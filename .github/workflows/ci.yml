@@ -1,7 +1,5 @@
 name: CI
 on:
-  merge_group:
-    types: [checks_requested]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited]
   push:
@@ -18,7 +16,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Honeycomb Buildevents
-        if: github.event_name != 'merge_group' && env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'))
+        if: env.HONEYCOMB_API_KEY != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'))
         continue-on-error: true
         timeout-minutes: 1
         env:
@@ -45,10 +43,10 @@ jobs:
         run: |
           ruby -r yaml -e 'ARGV.each { |f| YAML.parse_file(f) }' .github/*.yml .github/ISSUE_TEMPLATE/*.yml
       - name: Lint changed Markdown
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: github.event_name == 'pull_request'
         shell: bash
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           git diff --name-only -z --no-renames --diff-filter=AMT "$BASE_SHA" HEAD -- \
             ':(icase,glob)**/*.md' ':(icase,glob)**/*.markdown' > "$RUNNER_TEMP/changed-markdown"
@@ -65,7 +63,7 @@ jobs:
           npx --yes --package markdownlint-cli2@0.18.1 -- markdownlint-cli2 --no-globs -- "${files[@]}"
 
   security-delta:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request'
     uses: jae-labs/.github/.github/workflows/security-delta-reusable.yml@d449f31d3130e9be84418e1151ad0bbcd6bf7966
 
   security-policy-tests:
@@ -80,15 +78,15 @@ jobs:
       - run: node --test .github/actions/codeql-verify/check-codeql.test.mjs .github/actions/codeql-delta/compare-codeql.test.mjs
 
   pr-security-advisory:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/security-advisory-reusable.yml
 
   pr-license-report:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/license-report-reusable.yml
 
   workflow-audit:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/workflow-audit.yml
 
   codeql-result:
@@ -110,7 +108,7 @@ jobs:
       fail-fast: false
       matrix:
         language: [actions, python]
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 18
     permissions:
@@ -122,7 +120,7 @@ jobs:
 
   docs-links:
     name: New broken local documentation links
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -133,7 +131,7 @@ jobs:
       - name: Detect changed Markdown
         id: docs
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           git diff --name-only -z --diff-filter=AMRT "$BASE_SHA" HEAD -- ':(icase,glob)**/*.md' ':(icase,glob)**/*.markdown' > "$RUNNER_TEMP/changed-docs"
           if [[ -s "$RUNNER_TEMP/changed-docs" ]]; then echo 'changed=true' >> "$GITHUB_OUTPUT"; fi
@@ -143,7 +141,7 @@ jobs:
       - name: Compare changed Markdown with the base
         if: steps.docs.outputs.changed == 'true'
         env:
-          DOCS_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          DOCS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 .github/scripts/check-links.py local "$RUNNER_TEMP/lychee"
 
   repository-checks:
@@ -163,5 +161,5 @@ jobs:
             .["security-policy-tests"].result == "success" and
             .["codeql-result"].result == (if $event == "pull_request" then "success" else "skipped" end) and
             (del(.["checks"], .["security-policy-tests"], .["codeql-result"]) | all(.[]; .result ==
-              (if $event == "pull_request" or $event == "merge_group" then "success" else "skipped" end)))
+              (if $event == "pull_request" then "success" else "skipped" end)))
           ' <<< "$RESULTS" > /dev/null
