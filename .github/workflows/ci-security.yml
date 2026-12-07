@@ -41,20 +41,8 @@ jobs:
     with:
       include-local-actions: ${{ inputs.include-local-actions }}
 
-  codeql-result:
-    name: Verify CodeQL result
-    if: github.repository_owner == 'jae-labs'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-      checks: read
-    steps:
-      - uses: jae-labs/.github/.github/actions/codeql-verify@55d82a01c65e92684ae20996fd7ae35875125e34
-        with:
-          github-token: ${{ github.token }}
-
+  # Run CodeQL ourselves on each pull request. Managed scanning stays enabled
+  # for GitHub reporting but is not required to schedule a separate run.
   codeql-delta:
     name: CodeQL baseline comparison (${{ matrix.language }})
     strategy:
@@ -73,7 +61,7 @@ jobs:
   ci-gate:
     name: Security Gate
     if: ${{ always() }}
-    needs: [security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-result, codeql-delta]
+    needs: [security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-delta]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -87,7 +75,6 @@ jobs:
               "pr-security-advisory": "success",
               "pr-license-report": "success",
               "workflow-audit": "success",
-              "codeql-result": "${{ github.repository_owner == 'jae-labs' && 'success' || 'skipped' }}",
               "codeql-delta": "success"
             }
           actual: >-
@@ -96,6 +83,5 @@ jobs:
               "pr-security-advisory": "${{ needs.pr-security-advisory.result }}",
               "pr-license-report": "${{ needs.pr-license-report.result }}",
               "workflow-audit": "${{ needs.workflow-audit.result }}",
-              "codeql-result": "${{ needs.codeql-result.result }}",
               "codeql-delta": "${{ needs.codeql-delta.result }}"
             }
