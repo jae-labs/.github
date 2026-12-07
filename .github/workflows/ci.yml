@@ -39,6 +39,11 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint"
 
+      - name: Test CI workflow contract
+        run: |
+          ruby .github/actions/ci-contract/check_test.rb
+          ruby .github/actions/ci-contract/check.rb
+
       - name: Validate YAML configuration
         run: |
           ruby -r yaml -e 'ARGV.each { |f| YAML.parse_file(f) }' .github/*.yml .github/ISSUE_TEMPLATE/*.yml
