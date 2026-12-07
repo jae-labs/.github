@@ -38,7 +38,7 @@ assert(CIContract.violations(dynamic, baseline).empty?, 'accept established bran
 coverage = "  publish-coverage:\n    if: #{CIContract::MAIN_PUSH}\n"
 assert(CIContract.violations(source + coverage, baseline).empty?, 'allow coverage for main pushes only')
 gate_guard = "!cancelled() && needs.ci-gate.result == 'success' && #{CIContract::MAIN_PUSH}"
-assert(CIContract.violations(source + "  publish-coverage:\n    if: #{gate_guard}\n", baseline).empty?,
+assert(CIContract.violations(source + "  publish-coverage:\n    if: ${{ #{gate_guard} }}\n", baseline).empty?,
        'allow coverage after a successful CI Gate on main')
 assert(CIContract.violations(source + coverage.sub('&&', '||'), baseline).any?, 'reject loose event guard')
 assert(CIContract.violations(source + coverage.sub('publish-coverage', 'unrelated'), baseline).any?,
