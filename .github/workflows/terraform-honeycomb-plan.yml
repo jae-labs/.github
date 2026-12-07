@@ -1,0 +1,108 @@
+name: Honeycomb reviewed plan
+on:
+  workflow_call:
+    inputs:
+      pull_request:
+        description: Reviewed same-repository Honeycomb PR number
+        required: true
+        type: string
+      reviewed_sha:
+        description: Exact 40-character PR head reviewed by the operator
+        required: true
+        type: string
+
+    secrets:
+      PG_CONN_STR:
+        required: false
+      HONEYCOMB_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: terraform-execution-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan reviewed Honeycomb config (no apply)
+    if: github.repository == 'jae-labs/terraform' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'luiz1361' && github.triggering_actor == 'luiz1361'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    env:
+      REVIEW_PR: ${{ inputs.pull_request }}
+      REVIEW_SHA: ${{ inputs.reviewed_sha }}
+    steps:
+      - name: Checkout trusted workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the reviewed commit and permitted changes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$REVIEW_PR" =~ ^[1-9][0-9]{0,8}$ && "$REVIEW_SHA" =~ ^[0-9a-f]{40}$ ]]
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$REVIEW_PR")
+          printf '%s' "$pr" | jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$REVIEW_SHA" --arg base "$GITHUB_SHA" '
+            .state == "open" and .head.repo.full_name == $repo and
+            .head.sha == $sha and .base.repo.full_name == $repo and
+            .base.ref == "main" and .base.sha == $base
+          ' >/dev/null
+          git fetch origin "refs/pull/$REVIEW_PR/head" --no-tags
+          [[ "$(git rev-parse FETCH_HEAD)" == "$REVIEW_SHA" ]]
+          git merge-base --is-ancestor "$GITHUB_SHA" "$REVIEW_SHA"
+          git diff --name-status --no-renames "$GITHUB_SHA" "$REVIEW_SHA" |
+            python3 scripts/guard-honeycomb-plan.py paths
+          git checkout --detach "$REVIEW_SHA"
+
+      - name: Read pinned Terraform version
+        id: terraform
+        shell: bash
+        run: |
+          version=$(cat .terraform-version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install pinned Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # ratchet:hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_version: ${{ steps.terraform.outputs.version }}
+          terraform_wrapper: false
+
+      - name: Plan and show only action counts
+        shell: bash
+        env:
+          PG_CONN_STR: ${{ secrets.PG_CONN_STR }}
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+          PG_SKIP_SCHEMA_CREATION: 'true'
+          PG_SKIP_TABLE_CREATION: 'true'
+          PG_SKIP_INDEX_CREATION: 'true'
+          TF_IN_AUTOMATION: 'true'
+          TF_INPUT: '0'
+        run: |
+          set -euo pipefail
+          [[ -n "$PG_CONN_STR" && -n "$HONEYCOMB_API_KEY" ]]
+          umask 077
+          scratch=$(mktemp -d)
+          trap 'rm -rf -- "$scratch"' EXIT
+          if ! terraform -chdir=honeycomb init -lockfile=readonly > "$scratch/init.log" 2>&1; then
+            echo "::error::Honeycomb backend initialization failed. No raw diagnostics were published."
+            exit 1
+          fi
+          status=0
+          terraform -chdir=honeycomb plan -detailed-exitcode -lock-timeout=3m \
+            -out="$scratch/plan" > "$scratch/plan.log" 2>&1 || status=$?
+          if [[ "$status" != 0 && "$status" != 2 ]]; then
+            echo "::error::Honeycomb plan failed. No raw diagnostics were published."
+            exit 1
+          fi
+          terraform -chdir=honeycomb show -json "$scratch/plan" 2>"$scratch/show.log" |
+            python3 scripts/guard-honeycomb-plan.py summary
