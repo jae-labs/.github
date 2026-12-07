@@ -258,7 +258,7 @@ jobs:
 
   publish-coverage:
     name: Publish coverage badge
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && needs.ci-gate.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     needs: ci-gate
     continue-on-error: true
     runs-on: ubuntu-latest

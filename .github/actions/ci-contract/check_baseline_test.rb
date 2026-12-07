@@ -22,8 +22,9 @@ def check_gate(workflow, filename, name)
   expected = jobs.keys - ['ci-gate']
   if filename == 'ci-eufy.yml'
     publish = jobs.fetch('publish-coverage')
+    publish_on_main = "!cancelled() && needs.ci-gate.result == 'success' && #{CIContract::MAIN_PUSH}"
     unless Array(publish['needs']) == ['ci-gate'] &&
-           CIContract.expression(publish['if']) == CIContract::MAIN_PUSH
+           CIContract.expression(publish['if']) == publish_on_main
       abort 'Eufy coverage publishing must run only on main after the gate.'
     end
     expected.delete('publish-coverage')
