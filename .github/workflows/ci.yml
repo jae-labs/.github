@@ -91,7 +91,7 @@ jobs:
 
   security-delta:
     if: github.event_name == 'pull_request'
-    uses: jae-labs/.github/.github/workflows/security-delta-reusable.yml@d449f31d3130e9be84418e1151ad0bbcd6bf7966
+    uses: jae-labs/.github/.github/workflows/security-delta-reusable.yml@main
 
   security-policy-tests:
     name: Security delta policy tests
