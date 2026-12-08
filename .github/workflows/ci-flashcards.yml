@@ -489,6 +489,8 @@ jobs:
     needs: changed-paths
     if: needs.changed-paths.outputs.go == 'true'
     uses: ./.github/workflows/flashcards-govulncheck.yml
+    secrets:
+      HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
 
   ci-gate:
     name: CI Gate

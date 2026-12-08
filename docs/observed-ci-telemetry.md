@@ -28,3 +28,8 @@ Security and dependency review workflows receive the optional Honeycomb key
 explicitly from their trusted CI caller. Telemetry must not change the job
 result; fork and Dependabot runs remain excluded from direct secret-backed
 job instrumentation.
+
+Auxiliary jobs (scans, audit, link checks and Terraform diagnostic workflows)
+use the job root contract too. The telemetry publisher itself is excluded
+from job diagnostics. Jobs without a permitted telemetry secret, and jobs
+cancelled before publishing, cannot emit direct job roots.

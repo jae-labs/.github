@@ -15,3 +15,5 @@ concurrency:
 jobs:
   license-report:
     uses: ./.github/workflows/license-report-reusable.yml
+    secrets:
+      HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
