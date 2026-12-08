@@ -1,0 +1,13 @@
+name: CI telemetry
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  publish:
+    uses: ./.github/workflows/observed-ci-telemetry.yml
+    secrets:
+      HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
