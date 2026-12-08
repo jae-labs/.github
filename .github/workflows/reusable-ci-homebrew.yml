@@ -25,7 +25,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for f in Formula/*.rb; do
+          mapfile -t files < <(git ls-files '*.rb')
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "No Ruby files tracked."
+            exit 0
+          fi
+          for f in "${files[@]}"; do
             ruby -c "$f"
           done
 
