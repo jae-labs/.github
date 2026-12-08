@@ -160,6 +160,18 @@ def build_job_events(
         if branch_ref:
             data["branch"] = branch_ref
 
+        # GitHub's creation-to-start interval is a waiting-time proxy, not a
+        # confirmed runner queue duration. Omit invalid or missing timestamps.
+        created_raw = job.get("created_at")
+        if created_raw:
+            try:
+                created = parse_iso8601(created_raw)
+                wait_ms = int((start - created).total_seconds() * 1000)
+                if wait_ms >= 0:
+                    data["ci.job.created_to_started_ms"] = wait_ms
+            except (TypeError, ValueError):
+                pass
+
         events.append(
             {"time": start.isoformat().replace("+00:00", "Z"), "data": data}
         )
