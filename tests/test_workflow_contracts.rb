@@ -1,0 +1,51 @@
+# frozen_string_literal: true
+
+require 'json'
+require 'yaml'
+
+WORKFLOWS_DIR = File.expand_path('../.github/workflows', __dir__)
+
+def load_workflow(name)
+  path = File.join(WORKFLOWS_DIR, name)
+  workflow = YAML.safe_load_file(path)
+  triggers = workflow['on'] || workflow[true]
+  abort "#{name}: expected workflow_call as the only trigger" unless triggers.is_a?(Hash) && triggers.keys == ['workflow_call']
+  workflow
+end
+
+def verify_gate(workflow, filename, expected_name)
+  jobs = workflow.fetch('jobs')
+  gate = jobs.fetch('ci-gate')
+  abort "#{filename}: expected gate name #{expected_name.inspect}" unless gate.fetch('name') == expected_name
+  abort "#{filename}: gate must have permissions: {}" unless gate['permissions'] == {}
+  abort "#{filename}: gate must use if: always()" unless gate.fetch('if').to_s.include?('always()')
+
+  expected_needs = jobs.keys - ['ci-gate']
+  expected_needs.delete('publish-coverage') if filename == 'reusable-ci-hacs.yml'
+  needs = Array(gate.fetch('needs'))
+  abort "#{filename}: gate needs #{needs.sort} != #{expected_needs.sort}" unless needs.sort == expected_needs.sort
+
+  step = gate.fetch('steps').find { |s| s['uses'].to_s.start_with?('jae-labs/.github/.github/actions/ci-gate-results@') }
+  abort "#{filename}: gate must call ci-gate-results" unless step
+
+  exp_keys = JSON.parse(step.fetch('with').fetch('expected')).keys.sort
+  act_keys = JSON.parse(step.fetch('with').fetch('actual')).keys.sort
+  abort "#{filename}: gate expected/actual keys mismatch needs" unless exp_keys == needs.sort && act_keys == needs.sort
+end
+
+security = load_workflow('reusable-ci-security.yml')
+verify_gate(security, 'reusable-ci-security.yml', 'Security Gate')
+
+profiles = Dir.glob(File.join(WORKFLOWS_DIR, 'reusable-ci-*.yml')).map { |p| File.basename(p) }.sort
+abort 'Expected reusable-ci-*.yml profiles' if profiles.size < 2
+
+profiles.each do |name|
+  next if name == 'reusable-ci-security.yml'
+
+  wf = load_workflow(name)
+  verify_gate(wf, name, 'CI Gate')
+  sec_jobs = wf.fetch('jobs').values.select { |j| j['uses'] == './.github/workflows/reusable-ci-security.yml' }
+  abort "#{name}: must call reusable-ci-security.yml on pull_request" unless sec_jobs.size == 1 && sec_jobs.first['if'].to_s.include?('pull_request')
+end
+
+puts "Workflow contract checks passed (#{profiles.size} reusable-ci profiles)."

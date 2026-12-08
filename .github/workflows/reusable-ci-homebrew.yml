@@ -63,7 +63,7 @@ jobs:
           signer = (
               "jae-labs/flashcards/.github/workflows/release.yml"
               if version < (0, 0, 29)
-              else "jae-labs/.github/.github/workflows/reusable-cd-go-release-attest.yml"
+              else "jae-labs/.github/.github/workflows/repo-flashcards-release-attest.yml"
           )
           release_url = f"https://github.com/jae-labs/flashcards/releases/download/{tag}"
           expected = {f"{release_url}/flashcards-darwin-{arch}" for arch in ("arm64", "amd64")}
@@ -116,7 +116,30 @@ jobs:
 
   formula-audit:
     name: Homebrew formula audit
-    uses: ./.github/workflows/reusable-ops-homebrew-audit.yml
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Audit formulae from this checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew tap-new ci/local-audit --no-git
+          for f in *.rb; do
+            [[ -f "$f" ]] || continue
+            name="${f%.rb}"
+            cp "$f" "$(brew --repository ci/local-audit)/Formula/$f"
+            XDG_CONFIG_HOME=$(mktemp -d "$RUNNER_TEMP/brew-audit-config.XXXXXX")
+            export XDG_CONFIG_HOME
+            brew trust --formula "ci/local-audit/$name"
+            brew audit --formula "ci/local-audit/$name"
+          done
 
   security:
     name: Security

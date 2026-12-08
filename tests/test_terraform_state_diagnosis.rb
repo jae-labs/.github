@@ -5,7 +5,7 @@ require 'tmpdir'
 require 'yaml'
 
 ROOT = File.expand_path('..', __dir__)
-path = File.join(ROOT, '.github/workflows/reusable-ops-terraform-honeycomb-diagnose.yml')
+path = File.join(ROOT, '.github/workflows/repo-terraform-honeycomb-diagnose.yml')
 step = YAML.safe_load_file(path).fetch('jobs').fetch('diagnose').fetch('steps')
            .find { |entry| entry['name'] == 'Classify drift without exposing the plan' }
 block = step.fetch('run').split("classify_state_list_failure() {\n", 2).fetch(1)

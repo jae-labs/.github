@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / '.github' / 'workflows'
 OLD_SIGNER = 'jae-labs/flashcards/.github/workflows/release.yml'
-NEW_SIGNER = 'jae-labs/.github/.github/workflows/reusable-cd-go-release-attest.yml'
+NEW_SIGNER = 'jae-labs/.github/.github/workflows/repo-flashcards-release-attest.yml'
 
 
 def local_section(source, start, end):
@@ -18,7 +18,7 @@ def local_section(source, start, end):
 class FlashcardsSignerPolicyTests(unittest.TestCase):
     def setUp(self):
         verify = (WORKFLOWS / 'reusable-ci-homebrew.yml').read_text(encoding='utf-8')
-        release = (WORKFLOWS / 'reusable-cd-go-release-attest.yml').read_text(encoding='utf-8')
+        release = (WORKFLOWS / 'repo-flashcards-release-attest.yml').read_text(encoding='utf-8')
         self.verifier = local_section(verify, '          release = re.fullmatch(', '          release_url = ')
         self.producer = local_section(release, '          import re\n', '          PY\n')
         self.verify_workflow = verify
