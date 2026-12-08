@@ -60,11 +60,12 @@ jobs:
               raise SystemExit("Invalid Flashcards release tag")
           version = tuple(map(int, release.groups()))
           # The applied Homebrew policy and the producer must use the same cutover.
-          signer = (
-              "jae-labs/flashcards/.github/workflows/release.yml"
-              if version < (0, 0, 29)
-              else "jae-labs/.github/.github/workflows/repo-flashcards-release-attest.yml"
-          )
+          if version < (0, 0, 29):
+              signer = "jae-labs/flashcards/.github/workflows/release.yml"
+          elif version < (0, 0, 38):
+              signer = "jae-labs/.github/.github/workflows/flashcards-release-attest.yml"
+          else:
+              signer = "jae-labs/.github/.github/workflows/repo-flashcards-release-attest.yml"
           release_url = f"https://github.com/jae-labs/flashcards/releases/download/{tag}"
           expected = {f"{release_url}/flashcards-darwin-{arch}" for arch in ("arm64", "amd64")}
           if {url for url, _, _ in assets} != expected:
