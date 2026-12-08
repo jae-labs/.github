@@ -1,77 +1,16 @@
 name: Observed CI telemetry
+
 on:
   workflow_call:
     secrets:
       HONEYCOMB_API_KEY:
         required: true
 
-permissions: {}
+permissions:
+  actions: read
 
 jobs:
   publish:
-    name: Publish observed CI result
-    if: >-
-      ${{ github.event_name == 'workflow_run' &&
-          github.run_attempt == 1 &&
-          github.event.workflow_run.repository.full_name == github.repository &&
-          (github.event.workflow_run.event == 'pull_request' ||
-           (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')) &&
-          (github.event.workflow_run.conclusion == 'success' ||
-           github.event.workflow_run.conclusion == 'failure' ||
-           github.event.workflow_run.conclusion == 'timed_out' ||
-           github.event.workflow_run.conclusion == 'cancelled') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    steps:
-      - name: Set up Buildevents
-        uses: honeycombio/gha-buildevents@1dad608d8534ec0fdf57e7503ceb8256b5ddc531 # v4.0.0
-        env:
-          BUILDEVENT_FILE: ${{ runner.temp }}/ci-workflow-buildevents.logfmt
-        with:
-          apikey: ${{ secrets.HONEYCOMB_API_KEY }}
-          dataset: gha-builds
-          send-init-event: 'false'
-
-      - name: Publish completed CI attempt
-        shell: bash
-        env:
-          BUILDEVENT_FILE: ${{ runner.temp }}/ci-workflow-buildevents.logfmt
-          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
-          SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          SOURCE_START: ${{ github.event.workflow_run.run_started_at }}
-          SOURCE_END: ${{ github.event.workflow_run.updated_at }}
-          SOURCE_RESULT: ${{ github.event.workflow_run.conclusion }}
-          SOURCE_NAME: ${{ github.event.workflow_run.name }}
-          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
-          SOURCE_BRANCH: ${{ github.event.workflow_run.head_branch }}
-          SOURCE_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
-          SOURCE_EVENT: ${{ github.event.workflow_run.event }}
-        run: |
-          set -euo pipefail
-          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ && "$SOURCE_ATTEMPT" =~ ^[0-9]+$ ]]
-          case "$SOURCE_RESULT" in success|failure|timed_out|cancelled) ;; *) exit 1 ;; esac
-          case "$SOURCE_EVENT" in pull_request|push) ;; *) exit 1 ;; esac
-          start=$(date -u -d "$SOURCE_START" +%s)
-          end=$(date -u -d "$SOURCE_END" +%s)
-          (( end >= start ))
-          elapsed_ms=$(( (end - start) * 1000 ))
-          trace_id=$(printf '%s\n' "$GITHUB_REPOSITORY" "$SOURCE_RUN_ID" "$SOURCE_ATTEMPT" workflow | sha256sum | cut -c1-32)
-          printf '\nci.signal=workflow\nci.workflow.result=%s\nci.workflow.elapsed_ms=%s\nci.workflow.run_id=%s\nci.workflow.attempt=%s\nci.workflow.event=%s\n' \
-            "$SOURCE_RESULT" "$elapsed_ms" "$SOURCE_RUN_ID" "$SOURCE_ATTEMPT" "$SOURCE_EVENT" >> "$BUILDEVENT_FILE"
-          # Only emit validated single-line logfmt values from the source payload.
-          case "$SOURCE_NAME" in
-            CI) printf 'ci.workflow.name=CI\n' >> "$BUILDEVENT_FILE" ;;
-            'Test scanner') printf 'ci.workflow.name="Test scanner"\n' >> "$BUILDEVENT_FILE" ;;
-          esac
-          if [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            printf 'ci.workflow.head_sha=%s\n' "$SOURCE_SHA" >> "$BUILDEVENT_FILE"
-          fi
-          if [[ "$SOURCE_BRANCH" =~ ^[a-zA-Z0-9._/-]+$ ]]; then
-            printf 'ci.workflow.head_branch=%s\n' "$SOURCE_BRANCH" >> "$BUILDEVENT_FILE"
-          fi
-          if [[ "$SOURCE_EVENT" == pull_request && "$SOURCE_PR" =~ ^[1-9][0-9]*$ ]]; then
-            printf 'ci.workflow.pr_number=%s\n' "$SOURCE_PR" >> "$BUILDEVENT_FILE"
-          fi
-          status=failure
-          if [[ "$SOURCE_RESULT" == success ]]; then status=success; fi
-          buildevents build "$trace_id" "$start" "$status"
+    uses: ./.github/workflows/reusable-ops-telemetry.yml
+    secrets:
+      HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}

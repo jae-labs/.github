@@ -1,0 +1,160 @@
+name: CI / Terraform
+
+on:
+  workflow_call:
+    inputs:
+      modules:
+        description: JSON array of Terraform root module directories to validate.
+        type: string
+        required: true
+      make-target:
+        description: Optional Makefile target to run for repo-specific checks.
+        type: string
+        default: ""
+      codeql-languages:
+        description: JSON array of CodeQL languages.
+        type: string
+        default: '["actions", "javascript", "python"]'
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  tf-fmt:
+    name: Terraform Format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # ratchet:hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_wrapper: false
+
+      - name: Check formatting
+        shell: bash
+        run: terraform fmt -check -recursive .
+
+      - name: Run Make target
+        if: inputs.make-target != ''
+        shell: bash
+        env:
+          MAKE_TARGET: ${{ inputs.make-target }}
+        run: make "$MAKE_TARGET"
+
+  tf-tflint:
+    name: Terraform Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # ratchet:terraform-linters/setup-tflint@v6.3.2
+
+      - name: Run TFLint
+        shell: bash
+        run: tflint --recursive --config="$GITHUB_WORKSPACE/.tflint.hcl"
+
+  tf-validate:
+    name: Terraform Validate (${{ matrix.module }})
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(inputs.modules) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Restore Terraform plugin cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/terraform-plugin-cache
+          key: tf-plugins-${{ matrix.module }}-${{ hashFiles(format('{0}/.terraform.lock.hcl', matrix.module)) }}
+          restore-keys: tf-plugins-${{ matrix.module }}-
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # ratchet:hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_wrapper: false
+
+      - name: Init and validate
+        shell: bash
+        working-directory: ${{ matrix.module }}
+        run: |
+          set -euo pipefail
+          export TF_PLUGIN_CACHE_DIR="$RUNNER_TEMP/terraform-plugin-cache"
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          terraform init -backend=false -lockfile=readonly -lock-timeout=5m
+          terraform validate
+
+      - name: Save Terraform plugin cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # ratchet:actions/cache/save@v6.1.0
+        with:
+          path: ${{ runner.temp }}/terraform-plugin-cache
+          key: tf-plugins-${{ matrix.module }}-${{ hashFiles(format('{0}/.terraform.lock.hcl', matrix.module)) }}
+
+  tf-misconfig:
+    name: Terraform misconfiguration report
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # ratchet:aquasecurity/setup-trivy@v0.3.1
+
+      - name: Scan Terraform configurations (advisory)
+        shell: bash
+        run: trivy config --exit-code 0 --severity HIGH,CRITICAL .
+
+  security:
+    name: Security
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/reusable-ci-security.yml
+    with:
+      codeql-languages: ${{ inputs.codeql-languages }}
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/reusable-ops-dependency-review.yml
+
+  ci-gate:
+    name: CI Gate
+    if: ${{ always() }}
+    needs: [tf-fmt, tf-tflint, tf-validate, tf-misconfig, security, dependency-review]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all CI jobs to succeed
+        uses: jae-labs/.github/.github/actions/ci-gate-results@main
+        with:
+          expected: >-
+            {
+              "tf-fmt": "success",
+              "tf-tflint": "success",
+              "tf-validate": "success",
+              "tf-misconfig": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "dependency-review": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+            }
+          actual: >-
+            {
+              "tf-fmt": "${{ needs.tf-fmt.result }}",
+              "tf-tflint": "${{ needs.tf-tflint.result }}",
+              "tf-validate": "${{ needs.tf-validate.result }}",
+              "tf-misconfig": "${{ needs.tf-misconfig.result }}",
+              "security": "${{ needs.security.result }}",
+              "dependency-review": "${{ needs.dependency-review.result }}"
+            }

@@ -1,0 +1,44 @@
+name: Dependency review
+
+on:
+  workflow_call:
+    inputs:
+      fail-on-severity:
+        description: Minimum vulnerability severity that fails dependency review.
+        type: string
+        default: moderate
+      allow-licenses:
+        description: Comma-separated SPDX license allowlist (optional).
+        type: string
+        default: ""
+      deny-licenses:
+        description: Comma-separated SPDX license denylist (optional).
+        type: string
+        default: ""
+      comment-summary-in-pr:
+        description: Comment dependency review summary in PR.
+        type: string
+        default: on-failure
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  dependency-review:
+    name: Review dependency changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Run dependency review
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # ratchet:actions/dependency-review-action@v5.0.1
+        with:
+          fail-on-severity: ${{ inputs.fail-on-severity }}
+          allow-licenses: ${{ inputs.allow-licenses }}
+          deny-licenses: ${{ inputs.deny-licenses }}
+          comment-summary-in-pr: ${{ inputs.comment-summary-in-pr }}

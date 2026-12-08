@@ -1,0 +1,65 @@
+name: CI / Homebrew
+
+on:
+  workflow_call:
+    inputs:
+      codeql-languages:
+        description: JSON array of CodeQL languages.
+        type: string
+        default: '["actions", "ruby"]'
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Ruby syntax & style
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check Ruby syntax on formulae
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in Formula/*.rb; do
+            ruby -c "$f"
+          done
+
+  formula-audit:
+    name: Homebrew formula audit
+    uses: ./.github/workflows/reusable-ops-homebrew-audit.yml
+
+  security:
+    name: Security
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/reusable-ci-security.yml
+    with:
+      codeql-languages: ${{ inputs.codeql-languages }}
+
+  ci-gate:
+    name: CI Gate
+    if: ${{ always() }}
+    needs: [checks, formula-audit, security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all CI jobs to succeed
+        uses: jae-labs/.github/.github/actions/ci-gate-results@main
+        with:
+          expected: >-
+            {
+              "checks": "success",
+              "formula-audit": "success",
+              "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+            }
+          actual: >-
+            {
+              "checks": "${{ needs.checks.result }}",
+              "formula-audit": "${{ needs.formula-audit.result }}",
+              "security": "${{ needs.security.result }}"
+            }

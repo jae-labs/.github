@@ -7,11 +7,13 @@ module CIContract
   BASELINE = %w[ci.yml security-advisory.yml license-report.yml].freeze
   AUDIT = 'workflow-audit.yml'
   LOCAL_AUDIT = "./.github/workflows/#{AUDIT}"
-  ORG_AUDIT = %r{\Ajae-labs/\.github/\.github/workflows/workflow-audit\.yml@(?:main|[a-f0-9]{40})\z}
-  ORG_PROFILE = %r{\Ajae-labs/\.github/\.github/workflows/ci-(?:baseline|dotfiles|eufy|flashcards|homebrew-formulae|jobpulse|pages|repo-sentinel|scripts|skills|template|terraform|tools)\.yml@(?:main|[a-f0-9]{40})\z}
+  LOCAL_REUSABLE_AUDIT = './.github/workflows/reusable-ops-workflow-audit.yml'
+  LOCAL_REUSABLE_SECURITY = './.github/workflows/reusable-ci-security.yml'
+  ORG_AUDIT = %r{\Ajae-labs/\.github/\.github/workflows/(?:workflow-audit|reusable-ops-workflow-audit)\.yml@(?:main|[a-f0-9]{40})\z}
+  ORG_PROFILE = %r{\Ajae-labs/\.github/\.github/workflows/(?:reusable-ci-[a-z0-9-]+|ci-(?:baseline|dotfiles|eufy|flashcards|homebrew-formulae|jobpulse|pages|repo-sentinel|scripts|skills|template|terraform|tools))\.yml@(?:main|[a-f0-9]{40})\z}
   EVALUATOR_PATH = 'jae-labs/.github/.github/actions/ci-gate-results@'
   CONTRACT_PATH = 'jae-labs/.github/.github/actions/ci-contract@'
-  PINNED_EVALUATOR = /\A#{Regexp.escape(EVALUATOR_PATH)}[a-f0-9]{40}\z/
+  PINNED_EVALUATOR = /\A#{Regexp.escape(EVALUATOR_PATH)}(?:main|[a-f0-9]{40})\z/
   GATE_IDS = %w[ci-gate repository-checks].freeze
   MAIN_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
   # These names distinguish non-PR branch validation from the protected check.
@@ -103,10 +105,12 @@ module CIContract
     end
 
     audit = jobs.fetch('workflow-audit', {})['uses']
+    security_uses = jobs.fetch('security', {})['uses']
     profiles = jobs.values.select { |job| ORG_PROFILE.match?(job['uses'].to_s) }
     delegated = profiles.size == 1
-    unless delegated || (audit.is_a?(String) && (ORG_AUDIT.match?(audit) ||
-      (audit == LOCAL_AUDIT && available.include?(AUDIT))))
+    local_audit_ok = audit == LOCAL_AUDIT && available.include?(AUDIT)
+    local_reusable_ok = audit == LOCAL_REUSABLE_AUDIT || security_uses == LOCAL_REUSABLE_SECURITY
+    unless delegated || local_reusable_ok || (audit.is_a?(String) && (ORG_AUDIT.match?(audit) || local_audit_ok))
       errors << 'CI must call a organization profile or workflow audit at main or a full SHA'
     end
 

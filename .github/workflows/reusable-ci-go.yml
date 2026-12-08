@@ -1,0 +1,94 @@
+name: CI / Go
+
+on:
+  workflow_call:
+    inputs:
+      go-version-file:
+        description: Path to go.mod file.
+        type: string
+        default: go.mod
+      make-target:
+        description: Makefile target to run for project checks.
+        type: string
+        default: ci
+      govulncheck:
+        description: Run govulncheck on pull requests.
+        type: boolean
+        default: true
+      dependency-review:
+        description: Run dependency review on pull requests.
+        type: boolean
+        default: true
+      codeql-languages:
+        description: JSON array of CodeQL languages.
+        type: string
+        default: '["actions", "go"]'
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # ratchet:actions/setup-go@v7.1.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: true
+
+      - name: Run Make target
+        shell: bash
+        env:
+          MAKE_TARGET: ${{ inputs.make-target }}
+        run: make "$MAKE_TARGET"
+
+  govulncheck:
+    name: Go vulnerability check
+    if: ${{ inputs.govulncheck && github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/reusable-ops-go-vulncheck.yml
+
+  security:
+    name: Security
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/reusable-ci-security.yml
+    with:
+      codeql-languages: ${{ inputs.codeql-languages }}
+
+  dependency-review:
+    name: Dependency review
+    if: ${{ inputs.dependency-review && github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/reusable-ops-dependency-review.yml
+
+  ci-gate:
+    name: CI Gate
+    if: ${{ always() }}
+    needs: [checks, govulncheck, security, dependency-review]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all CI jobs to succeed
+        uses: jae-labs/.github/.github/actions/ci-gate-results@main
+        with:
+          expected: >-
+            {
+              "checks": "success",
+              "govulncheck": "${{ inputs.govulncheck && github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "dependency-review": "${{ inputs.dependency-review && github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+            }
+          actual: >-
+            {
+              "checks": "${{ needs.checks.result }}",
+              "govulncheck": "${{ needs.govulncheck.result }}",
+              "security": "${{ needs.security.result }}",
+              "dependency-review": "${{ needs.dependency-review.result }}"
+            }

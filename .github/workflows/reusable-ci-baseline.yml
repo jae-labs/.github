@@ -1,0 +1,136 @@
+name: CI / Baseline
+
+on:
+  workflow_call:
+    inputs:
+      require-readme:
+        description: Require a non-empty README.md.
+        type: boolean
+        default: true
+      shellcheck:
+        description: Run bash -n and ShellCheck on shell scripts.
+        type: boolean
+        default: false
+      lefthook:
+        description: Set up mise and run lefthook pre-commit and pre-push checks.
+        type: boolean
+        default: false
+      make-target:
+        description: Optional Makefile target to run for repo-specific checks.
+        type: string
+        default: ""
+      codeql-languages:
+        description: JSON array of CodeQL languages.
+        type: string
+        default: '["actions"]'
+      dependency-review:
+        description: Run dependency review on pull requests.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require a non-empty README
+        if: inputs.require-readme
+        shell: bash
+        run: test -s README.md
+
+      - name: Check pull request whitespace
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git diff --check "$BASE_SHA"...HEAD
+
+      - name: Run ShellCheck and syntax checks
+        if: inputs.shellcheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t scripts < <(git ls-files '*.sh')
+          if [[ ${#scripts[@]} -eq 0 ]]; then
+            echo "No shell scripts tracked."
+            exit 0
+          fi
+          for script in "${scripts[@]}"; do
+            bash -n "$script"
+          done
+          shellcheck --severity=error "${scripts[@]}"
+
+      - name: Set up mise
+        if: inputs.lefthook
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # ratchet:jdx/mise-action@v5.5.0
+
+      - name: Install pnpm dependencies
+        if: ${{ inputs.lefthook && hashFiles('pnpm-lock.yaml') != '' }}
+        shell: bash
+        run: pnpm install --frozen-lockfile
+
+      - name: Install npm dependencies
+        if: ${{ inputs.lefthook && hashFiles('package-lock.json') != '' }}
+        shell: bash
+        run: npm ci
+
+      - name: Run lefthook checks
+        if: inputs.lefthook
+        shell: bash
+        run: |
+          set -euo pipefail
+          lefthook run pre-commit --all-files
+          lefthook run pre-push --all-files
+
+      - name: Run Make target
+        if: inputs.make-target != ''
+        shell: bash
+        env:
+          MAKE_TARGET: ${{ inputs.make-target }}
+        run: make "$MAKE_TARGET"
+
+  security:
+    name: Security
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/reusable-ci-security.yml
+    with:
+      codeql-languages: ${{ inputs.codeql-languages }}
+
+  dependency-review:
+    name: Dependency review
+    if: ${{ inputs.dependency-review && github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/reusable-ops-dependency-review.yml
+
+  ci-gate:
+    name: CI Gate
+    if: ${{ always() }}
+    needs: [checks, security, dependency-review]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all CI jobs to succeed
+        uses: jae-labs/.github/.github/actions/ci-gate-results@main
+        with:
+          expected: >-
+            {
+              "checks": "success",
+              "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "dependency-review": "${{ inputs.dependency-review && github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+            }
+          actual: >-
+            {
+              "checks": "${{ needs.checks.result }}",
+              "security": "${{ needs.security.result }}",
+              "dependency-review": "${{ needs.dependency-review.result }}"
+            }

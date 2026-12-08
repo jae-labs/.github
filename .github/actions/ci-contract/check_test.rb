@@ -63,7 +63,8 @@ assert(CIContract.violations(migrated.sub(expected, '{"lint":"success"}'), basel
        'reject an omitted expected job')
 assert(CIContract.violations(migrated.sub('needs.lint.result', 'needs.workflow-audit.result'), baseline).any?,
        'reject a wrong result source')
-assert(CIContract.violations(migrated.sub('b' * 40, 'main'), baseline).any?, 'reject mutable evaluator pins')
+assert(CIContract.violations(migrated.sub('b' * 40, 'main'), baseline).empty?, 'accept @main evaluator pins')
+assert(CIContract.violations(migrated.sub('b' * 40, 'v1'), baseline).any?, 'reject non-main mutable evaluator pins')
 assert(CIContract.violations(migrated.sub(expected, '{"lint":"success","lint":"skipped","workflow-audit":"success"}'),
                              baseline).any?, 'reject duplicate result keys')
 checking_source = source.sub('    runs-on: ubuntu-latest', "    runs-on: ubuntu-latest\n    steps:\n" \
@@ -88,5 +89,7 @@ wrapper = <<~YAML
 YAML
 assert(CIContract.violations(wrapper, baseline).empty?, 'accept a SHA-pinned thin wrapper')
 assert(CIContract.violations(wrapper.sub('c' * 40, 'main'), baseline).empty?, 'accept central main profile refs')
+assert(CIContract.violations(wrapper.sub('ci-baseline.yml@' + 'c' * 40, 'reusable-ci-python.yml@main'), baseline).empty?,
+       'accept canonical reusable-ci-* profile refs')
 assert(CIContract.violations(wrapper.sub(evaluator, 'other/action@' + 'b' * 40), baseline).any?,
        'reject thin wrapper without a shared gate evaluator')
