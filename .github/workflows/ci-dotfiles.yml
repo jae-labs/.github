@@ -102,7 +102,9 @@ jobs:
           files=()
           shebang_pattern='^#![[:space:]]*([^[:space:]]*/)?((env[[:space:]]+(-S[[:space:]]+)?)([^[:space:]]*/)?|)(ba)?sh([[:space:]]|$)'
           while IFS= read -r -d '' file; do
-            [ -f "$file" ] && [ ! -L "$file" ] || continue
+            if [ ! -f "$file" ] || [ -L "$file" ]; then
+              continue
+            fi
             IFS= read -r first_line < "$file" || continue
             if [[ "$first_line" =~ $shebang_pattern ]]; then
               files+=("$file")
