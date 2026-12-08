@@ -7,8 +7,8 @@ module CIContract
   BASELINE = %w[ci.yml security-advisory.yml license-report.yml].freeze
   AUDIT = 'workflow-audit.yml'
   LOCAL_AUDIT = "./.github/workflows/#{AUDIT}"
-  PINNED_AUDIT = %r{\Ajae-labs/\.github/\.github/workflows/workflow-audit\.yml@[a-f0-9]{40}\z}
-  PINNED_PROFILE = %r{\Ajae-labs/\.github/\.github/workflows/ci-(?:baseline|dotfiles|eufy|flashcards|homebrew-formulae|jobpulse|pages|repo-sentinel|scripts|skills|template|terraform|tools)\.yml@[a-f0-9]{40}\z}
+  ORG_AUDIT = %r{\Ajae-labs/\.github/\.github/workflows/workflow-audit\.yml@(?:main|[a-f0-9]{40})\z}
+  ORG_PROFILE = %r{\Ajae-labs/\.github/\.github/workflows/ci-(?:baseline|dotfiles|eufy|flashcards|homebrew-formulae|jobpulse|pages|repo-sentinel|scripts|skills|template|terraform|tools)\.yml@(?:main|[a-f0-9]{40})\z}
   EVALUATOR_PATH = 'jae-labs/.github/.github/actions/ci-gate-results@'
   CONTRACT_PATH = 'jae-labs/.github/.github/actions/ci-contract@'
   PINNED_EVALUATOR = /\A#{Regexp.escape(EVALUATOR_PATH)}[a-f0-9]{40}\z/
@@ -103,11 +103,11 @@ module CIContract
     end
 
     audit = jobs.fetch('workflow-audit', {})['uses']
-    profiles = jobs.values.select { |job| PINNED_PROFILE.match?(job['uses'].to_s) }
+    profiles = jobs.values.select { |job| ORG_PROFILE.match?(job['uses'].to_s) }
     delegated = profiles.size == 1
-    unless delegated || (audit.is_a?(String) && (PINNED_AUDIT.match?(audit) ||
+    unless delegated || (audit.is_a?(String) && (ORG_AUDIT.match?(audit) ||
       (audit == LOCAL_AUDIT && available.include?(AUDIT))))
-      errors << 'CI must call a SHA-pinned organization profile or workflow audit'
+      errors << 'CI must call a organization profile or workflow audit at main or a full SHA'
     end
 
     gates = jobs.select do |_, job|

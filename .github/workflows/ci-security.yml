@@ -24,20 +24,20 @@ permissions:
 
 jobs:
   security-delta:
-    uses: jae-labs/.github/.github/workflows/security-delta-reusable.yml@d449f31d3130e9be84418e1151ad0bbcd6bf7966
+    uses: jae-labs/.github/.github/workflows/security-delta-reusable.yml@main
     with:
       bandit: ${{ inputs.bandit }}
 
   pr-security-advisory:
-    uses: jae-labs/.github/.github/workflows/security-advisory-reusable.yml@226dd5886d955e7e74351369ec09401d051683a4
+    uses: jae-labs/.github/.github/workflows/security-advisory-reusable.yml@main
     with:
       bandit: ${{ inputs.bandit }}
 
   pr-license-report:
-    uses: jae-labs/.github/.github/workflows/license-report-reusable.yml@3de011aa6d2feb5e6067f70cd0dfd0659ea82783
+    uses: jae-labs/.github/.github/workflows/license-report-reusable.yml@main
 
   workflow-audit:
-    uses: jae-labs/.github/.github/workflows/workflow-audit.yml@55d82a01c65e92684ae20996fd7ae35875125e34
+    uses: jae-labs/.github/.github/workflows/workflow-audit.yml@main
     with:
       include-local-actions: ${{ inputs.include-local-actions }}
 

@@ -25,7 +25,8 @@ assert(CIContract.violations(source, baseline).empty?, 'accept a pinned central 
 legacy = source.sub(pin, CIContract::LOCAL_AUDIT)
 assert(CIContract.violations(legacy, local).empty?, 'accept an existing local audit')
 assert(CIContract.violations(legacy, baseline).any?, 'reject a missing local audit')
-assert(CIContract.violations(source.sub('a' * 40, 'main'), baseline).any?, 'reject an unpinned audit')
+assert(CIContract.violations(source.sub('a' * 40, 'main'), baseline).empty?, 'accept the central main branch')
+assert(CIContract.violations(source.sub('a' * 40, 'feature'), baseline).any?, 'reject arbitrary mutable branches')
 assert(CIContract.violations(source, baseline - ['license-report.yml']).any?, 'reject missing baseline')
 assert(CIContract.violations(source.sub('[lint, workflow-audit]', 'lint'), baseline).any?, 'reject omitted audit')
 assert(CIContract.violations(source.sub('[lint, workflow-audit]', '[lint, workflow-audit, unknown]'), baseline).any?,
@@ -86,6 +87,6 @@ wrapper = <<~YAML
             actual: '{"ci":"${{ needs.ci.result }}"}'
 YAML
 assert(CIContract.violations(wrapper, baseline).empty?, 'accept a SHA-pinned thin wrapper')
-assert(CIContract.violations(wrapper.sub('c' * 40, 'main'), baseline).any?, 'reject mutable profile refs')
+assert(CIContract.violations(wrapper.sub('c' * 40, 'main'), baseline).empty?, 'accept central main profile refs')
 assert(CIContract.violations(wrapper.sub(evaluator, 'other/action@' + 'b' * 40), baseline).any?,
        'reject thin wrapper without a shared gate evaluator')
