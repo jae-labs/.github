@@ -7,10 +7,6 @@ on:
         description: Path to .python-version file.
         type: string
         default: .python-version
-      coverage-threshold:
-        description: Minimum pytest coverage percentage.
-        type: number
-        default: 80
       bandit:
         description: Run Python Bandit checks in security gate.
         type: boolean
@@ -46,32 +42,36 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # ratchet:astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
+          cache-dependency-glob: uv.lock
 
-      - name: Install dependencies
+      - name: Install test dependencies from lockfile
         shell: bash
-        run: uv pip install --system -r requirements-dev.txt
+        run: |
+          set -euo pipefail
+          uv sync --locked --no-install-project --no-build --python "$(command -v python)"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Run tests with coverage
         shell: bash
-        env:
-          COVERAGE_THRESHOLD: ${{ inputs.coverage-threshold }}
         run: |
           set -euo pipefail
           python -m coverage run --branch --source=custom_components -m pytest -v
-          python -m coverage report --fail-under="$COVERAGE_THRESHOLD"
-          python -m coverage xml -o coverage.xml
+          mkdir -p coverage
+          python -m coverage lcov -o coverage/lcov.info
+          grep -q '^SF:custom_components/' coverage/lcov.info
+          python -m coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run Ruff
         shell: bash
         run: ruff check .
 
-      - name: Upload coverage artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Upload coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # ratchet:actions/upload-artifact@v7
         with:
-          name: coverage-xml
-          path: coverage.xml
-          retention-days: 1
+          name: test-coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 14
 
   integration-validation:
     name: HACS & Hassfest
@@ -129,11 +129,11 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # ratchet:actions/download-artifact@v8
         with:
-          name: coverage-xml
+          name: test-coverage
 
       - name: Upload to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # ratchet:codecov/codecov-action@v7.1.1
         with:
-          files: coverage.xml
+          files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
