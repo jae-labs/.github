@@ -69,3 +69,23 @@ checking_source = source.sub('    runs-on: ubuntu-latest', "    runs-on: ubuntu-
                              "      - uses: #{CIContract::CONTRACT_PATH}#{'a' * 40}")
 assert(CIContract.violations(checking_source, baseline).any?, 'require evaluator in contract-enabled callers')
 puts 'CI workflow contract fixtures passed.'
+
+profile = 'jae-labs/.github/.github/workflows/ci-baseline.yml@' + 'c' * 40
+wrapper = <<~YAML
+  jobs:
+    ci:
+      uses: #{profile}
+    ci-gate:
+      name: CI Gate
+      if: always()
+      needs: [ci]
+      steps:
+        - uses: #{evaluator}
+          with:
+            expected: '{"ci":"success"}'
+            actual: '{"ci":"${{ needs.ci.result }}"}'
+YAML
+assert(CIContract.violations(wrapper, baseline).empty?, 'accept a SHA-pinned thin wrapper')
+assert(CIContract.violations(wrapper.sub('c' * 40, 'main'), baseline).any?, 'reject mutable profile refs')
+assert(CIContract.violations(wrapper.sub(evaluator, 'other/action@' + 'b' * 40), baseline).any?,
+       'reject thin wrapper without a shared gate evaluator')
