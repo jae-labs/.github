@@ -1,0 +1,9 @@
+name: Publish CI telemetry
+description: Publish observed CI workflow and job root events to Honeycomb (gha-builds).
+
+runs:
+  using: composite
+  steps:
+    - name: Publish observed CI workflow and job telemetry
+      shell: bash
+      run: python3 "${{ github.action_path }}/../../scripts/publish-telemetry.py"

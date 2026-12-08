@@ -1,0 +1,21 @@
+name: Check documentation links
+description: Install pinned lychee and run the org link checker script.
+
+inputs:
+  mode:
+    description: Link check mode (local or external)
+    required: false
+    default: "local"
+
+runs:
+  using: composite
+  steps:
+    - name: Install pinned Lychee
+      shell: bash
+      run: bash "${{ github.action_path }}/../../scripts/install-lychee.sh"
+
+    - name: Run link checks
+      shell: bash
+      env:
+        LINK_CHECK_MODE: ${{ inputs.mode }}
+      run: python3 "${{ github.action_path }}/../../scripts/check-links.py" "$LINK_CHECK_MODE" "$RUNNER_TEMP/lychee"

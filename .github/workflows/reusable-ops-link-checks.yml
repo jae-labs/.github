@@ -1,0 +1,26 @@
+name: Link checks
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: Link check mode (local or external)
+        type: string
+        default: local
+
+permissions:
+  contents: read
+
+jobs:
+  link-checks:
+    name: Documentation links (${{ inputs.mode }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: jae-labs/.github/.github/actions/link-checks@main
+        with:
+          mode: ${{ inputs.mode }}

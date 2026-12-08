@@ -1,0 +1,127 @@
+name: CI / Python
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        description: Python version (ignored if python-version-file is set).
+        type: string
+        default: "3.13"
+      python-version-file:
+        description: Path to .python-version file (optional).
+        type: string
+        default: ""
+      use-uv:
+        description: Set up uv with caching.
+        type: boolean
+        default: false
+      pip-cache:
+        description: Enable setup-python pip cache.
+        type: boolean
+        default: false
+      make-target:
+        description: Makefile target to run for project checks.
+        type: string
+        default: ci
+      docs-links:
+        description: Run local documentation link checks.
+        type: boolean
+        default: false
+      bandit:
+        description: Run Python Bandit checks in security gate.
+        type: boolean
+        default: false
+      dependency-review:
+        description: Run dependency review on pull requests.
+        type: boolean
+        default: true
+      codeql-languages:
+        description: JSON array of CodeQL languages.
+        type: string
+        default: '["actions", "python"]'
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        if: inputs.python-version-file == ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # ratchet:actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+          cache: ${{ inputs.pip-cache && 'pip' || '' }}
+
+      - name: Set up Python from version file
+        if: inputs.python-version-file != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # ratchet:actions/setup-python@v7.1.0
+        with:
+          python-version-file: ${{ inputs.python-version-file }}
+          cache: ${{ inputs.pip-cache && 'pip' || '' }}
+
+      - name: Set up uv
+        if: inputs.use-uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # ratchet:astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Run Make target
+        shell: bash
+        env:
+          MAKE_TARGET: ${{ inputs.make-target }}
+        run: make "$MAKE_TARGET"
+
+  docs-links:
+    name: Documentation links
+    if: inputs.docs-links
+    uses: ./.github/workflows/reusable-ops-link-checks.yml
+    with:
+      mode: local
+
+  security:
+    name: Security
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/reusable-ci-security.yml
+    with:
+      bandit: ${{ inputs.bandit }}
+      codeql-languages: ${{ inputs.codeql-languages }}
+
+  dependency-review:
+    name: Dependency review
+    if: ${{ inputs.dependency-review && github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/reusable-ops-dependency-review.yml
+
+  ci-gate:
+    name: CI Gate
+    if: ${{ always() }}
+    needs: [checks, docs-links, security, dependency-review]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all CI jobs to succeed
+        uses: jae-labs/.github/.github/actions/ci-gate-results@main
+        with:
+          expected: >-
+            {
+              "checks": "success",
+              "docs-links": "${{ inputs.docs-links && 'success' || 'skipped' }}",
+              "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "dependency-review": "${{ inputs.dependency-review && github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+            }
+          actual: >-
+            {
+              "checks": "${{ needs.checks.result }}",
+              "docs-links": "${{ needs.docs-links.result }}",
+              "security": "${{ needs.security.result }}",
+              "dependency-review": "${{ needs.dependency-review.result }}"
+            }
