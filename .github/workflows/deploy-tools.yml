@@ -87,7 +87,7 @@ jobs:
           apikey: ${{ env.HONEYCOMB_API_KEY }}
           dataset: gha-builds
           send-init-event: 'false'
-          matrix-key: ${{ matrix.include }}
+          matrix-key: ${{ matrix.region }}
 
       - name: Publish Honeycomb job timing
         if: ${{ !cancelled() && steps.honeycomb_buildevents.outcome == 'success' }}
@@ -98,7 +98,7 @@ jobs:
         env:
           BUILDEVENT_FILE: ${{ runner.temp }}/ci-job-buildevents.logfmt
           CI_JOB_START: ${{ steps.honeycomb_job_started.outputs.epoch }}
-          CI_MATRIX: ${{ matrix.include }}
+          CI_MATRIX: ${{ matrix.region }}
           CI_JOB_RESULT: ${{ job.status }}
         run: |
           set -euo pipefail
