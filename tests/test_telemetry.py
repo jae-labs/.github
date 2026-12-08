@@ -61,6 +61,7 @@ class TelemetryContractTests(unittest.TestCase):
                 "name": "macOS Build",
                 "status": "completed",
                 "conclusion": "failure",
+                "created_at": "2026-12-08T20:00:30Z",
                 "started_at": "2026-12-08T20:01:00Z",
                 "completed_at": "2026-12-08T20:01:45Z",
                 "labels": ["macos-15"],
@@ -84,6 +85,20 @@ class TelemetryContractTests(unittest.TestCase):
         self.assertEqual(second["runner.os"], "macOS")
         self.assertEqual(second["job.status"], "failure")
         self.assertEqual(second["duration_ms"], 45000)
+        self.assertEqual(second["ci.job.created_to_started_ms"], 30000)
+        self.assertNotIn("ci.job.created_to_started_ms", first)
+
+    def test_invalid_creation_time_does_not_drop_job(self) -> None:
+        job = {
+            "id": 1, "name": "macOS", "status": "completed", "conclusion": "success",
+            "created_at": "invalid", "started_at": "2026-12-08T20:01:00Z",
+            "completed_at": "2026-12-08T20:02:00Z", "labels": ["macos-15"],
+        }
+        for timestamp in ("invalid", "2026-12-08T20:02:00Z", "", None):
+            job["created_at"] = timestamp
+            events = telemetry.build_job_events(self.base_env, [job])
+            self.assertEqual(len(events), 1)
+            self.assertNotIn("ci.job.created_to_started_ms", events[0]["data"])
 
 
 if __name__ == "__main__":
