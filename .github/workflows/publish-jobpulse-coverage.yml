@@ -10,7 +10,7 @@ jobs:
     name: Publish coverage badge
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     continue-on-error: true
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       id-token: write

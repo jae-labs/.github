@@ -12,7 +12,7 @@ concurrency:
 jobs:
   checks:
     name: CI validation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Honeycomb Buildevents
@@ -95,7 +95,7 @@ jobs:
 
   security-policy-tests:
     name: Security delta policy tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -124,7 +124,7 @@ jobs:
   codeql-result:
     name: Verify CodeQL result
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       actions: read
@@ -141,7 +141,7 @@ jobs:
       matrix:
         language: [actions, python]
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     permissions:
       contents: read
@@ -153,7 +153,7 @@ jobs:
   docs-links:
     name: New broken local documentation links
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -179,7 +179,7 @@ jobs:
   stable-releases:
     name: Stable releases
     if: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -195,7 +195,7 @@ jobs:
     name: CI Gate
     if: ${{ always() }}
     needs: [checks, security-policy-tests, security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-result, codeql-delta, docs-links, stable-releases]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:

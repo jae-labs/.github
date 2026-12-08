@@ -12,7 +12,7 @@ permissions:
 jobs:
   checks:
     name: CI validation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Honeycomb Buildevents
@@ -156,7 +156,7 @@ jobs:
 
   changed-paths:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       formula: ${{ steps.paths.outputs.formula }}
@@ -193,7 +193,7 @@ jobs:
     name: CI Gate
     if: ${{ always() }}
     needs: [checks, pr-security, changed-paths, formula-audit]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:

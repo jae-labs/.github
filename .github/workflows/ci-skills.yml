@@ -10,7 +10,7 @@ permissions:
 jobs:
   checks:
     name: CI validation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Honeycomb Buildevents
@@ -88,7 +88,7 @@ jobs:
   docs-links:
     name: New broken local documentation links
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -115,7 +115,7 @@ jobs:
     name: CI Gate
     if: ${{ always() }}
     needs: [checks, security, docs-links]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:

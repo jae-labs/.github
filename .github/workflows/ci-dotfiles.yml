@@ -10,7 +10,7 @@ permissions:
 jobs:
   checks:
     name: CI validation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Honeycomb Buildevents
@@ -134,7 +134,7 @@ jobs:
   codeql-rust:
     name: CodeQL baseline comparison (rust)
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     permissions:
       contents: read
@@ -163,7 +163,7 @@ jobs:
     name: CI Gate
     if: ${{ always() }}
     needs: [checks, security, codeql-rust]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:

@@ -13,7 +13,7 @@ jobs:
   build-linux:
     if: github.actor != 'github-actions[bot]'
     name: Build Linux
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       HONEYCOMB_ENABLED: ${{ secrets.HONEYCOMB_API_KEY != '' }}
     strategy:
@@ -81,7 +81,7 @@ jobs:
   build-darwin:
     if: github.actor != 'github-actions[bot]'
     name: Build macOS
-    runs-on: macos-latest
+    runs-on: macos-15
     env:
       HONEYCOMB_ENABLED: ${{ secrets.HONEYCOMB_API_KEY != '' }}
     strategy:
