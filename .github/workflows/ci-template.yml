@@ -10,7 +10,8 @@ permissions:
 jobs:
   checks:
     name: Checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
       HAS_HONEYCOMB_KEY: ${{ secrets.HONEYCOMB_API_KEY != '' }}
 
@@ -24,6 +25,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up mise
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # ratchet:jdx/mise-action@v5.5.0
@@ -96,7 +99,8 @@ jobs:
     name: CI Gate
     if: ${{ always() }}
     needs: [checks, security]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions: {}
     steps:
       - name: Record CI job start for Buildevents

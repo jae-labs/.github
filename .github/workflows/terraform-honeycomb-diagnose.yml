@@ -19,7 +19,7 @@ jobs:
   diagnose:
     name: Classify Honeycomb drift (read-only)
     if: github.repository == 'jae-labs/terraform' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.actor == 'luiz1361' && github.triggering_actor == 'luiz1361'))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 10
     steps:

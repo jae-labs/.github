@@ -15,7 +15,8 @@ permissions:
 jobs:
   lint:
     name: Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Record CI job start for Buildevents
         id: honeycomb_job_started
@@ -107,7 +108,8 @@ jobs:
 
   test:
     name: Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Record CI job start for Buildevents
         id: honeycomb_job_started
@@ -179,7 +181,8 @@ jobs:
 
   build:
     name: Build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Record CI job start for Buildevents
         id: honeycomb_job_started
@@ -254,7 +257,8 @@ jobs:
 
   security:
     name: Security Scan
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Record CI job start for Buildevents
         id: honeycomb_job_started
@@ -340,7 +344,7 @@ jobs:
 
   changed-paths:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       deps: ${{ steps.paths.outputs.deps }}
@@ -380,7 +384,7 @@ jobs:
       group: dependency-review-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
     name: Review dependency changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Review new high and critical advisories
@@ -402,7 +406,8 @@ jobs:
     name: CI Gate
     if: ${{ always() }}
     needs: [lint, test, build, security, pr-security, changed-paths, dependency-review, govulncheck]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions: {}
     steps:
       - name: Record CI job start for Buildevents
