@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / '.github' / 'workflows'
 OLD_SIGNER = 'jae-labs/flashcards/.github/workflows/release.yml'
+MID_SIGNER = 'jae-labs/.github/.github/workflows/flashcards-release-attest.yml'
 NEW_SIGNER = 'jae-labs/.github/.github/workflows/repo-flashcards-release-attest.yml'
 
 
@@ -40,13 +41,14 @@ class FlashcardsSignerPolicyTests(unittest.TestCase):
         for tag, expected in {
             'v0.0.11': OLD_SIGNER,
             'v0.0.28': OLD_SIGNER,
-            'v0.0.29': NEW_SIGNER,
-            'v0.0.30': NEW_SIGNER,
+            'v0.0.29': MID_SIGNER,
+            'v0.0.37': MID_SIGNER,
+            'v0.0.38': NEW_SIGNER,
             'v0.1.0': NEW_SIGNER,
         }.items():
             with self.subTest(tag=tag):
                 self.assertEqual(self.signer(tag), expected)
-                self.assertEqual(self.central_version_allowed(tag), expected == NEW_SIGNER)
+                self.assertEqual(self.central_version_allowed(tag), expected in (MID_SIGNER, NEW_SIGNER))
 
     def test_malformed_tag_is_rejected(self):
         for tag in ('v0.0', 'latest', 'v0.0.29 ref'):
