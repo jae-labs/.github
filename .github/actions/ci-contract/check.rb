@@ -8,6 +8,7 @@ module CIContract
   AUDIT = 'workflow-audit.yml'
   LOCAL_AUDIT = "./.github/workflows/#{AUDIT}"
   ORG_AUDIT = %r{\Ajae-labs/\.github/\.github/workflows/workflow-audit\.yml@(?:main|[a-f0-9]{40})\z}
+  ORG_PROFILE = %r{\Ajae-labs/\.github/\.github/workflows/ci-(?:baseline|dotfiles|eufy|flashcards|homebrew-formulae|jobpulse|pages|repo-sentinel|scripts|skills|template|terraform|tools)\.yml@(?:main|[a-f0-9]{40})\z}
   EVALUATOR_PATH = 'jae-labs/.github/.github/actions/ci-gate-results@'
   CONTRACT_PATH = 'jae-labs/.github/.github/actions/ci-contract@'
   PINNED_EVALUATOR = /\A#{Regexp.escape(EVALUATOR_PATH)}[a-f0-9]{40}\z/
@@ -102,9 +103,11 @@ module CIContract
     end
 
     audit = jobs.fetch('workflow-audit', {})['uses']
-    unless audit.is_a?(String) && (ORG_AUDIT.match?(audit) ||
-      (audit == LOCAL_AUDIT && available.include?(AUDIT)))
-      errors << 'workflow-audit must call the org audit at main or a full SHA (or an existing local audit during migration)'
+    profiles = jobs.values.select { |job| ORG_PROFILE.match?(job['uses'].to_s) }
+    delegated = profiles.size == 1
+    unless delegated || (audit.is_a?(String) && (ORG_AUDIT.match?(audit) ||
+      (audit == LOCAL_AUDIT && available.include?(AUDIT))))
+      errors << 'CI must call a organization profile or workflow audit at main or a full SHA'
     end
 
     gates = jobs.select do |_, job|
@@ -135,7 +138,7 @@ module CIContract
     uses_contract = jobs.values.any? do |job|
       Array(job['steps']).any? { |step| step.is_a?(Hash) && step['uses'].to_s.start_with?(CONTRACT_PATH) }
     end
-    errors.concat(result_maps(Array(gate['steps']), needs, uses_contract))
+    errors.concat(result_maps(Array(gate['steps']), needs, uses_contract || delegated))
   rescue Psych::Exception, ArgumentError => error
     errors << "could not validate ci.yml: #{error.message.inspect}"
   end
