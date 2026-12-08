@@ -2,8 +2,8 @@
 
 The reusable workflow `dependabot-auto-merge-reusable.yml` enables native GitHub
 auto-merge only for verified Dependabot PRs targeting main. Call it from a
-SHA-pinned, base-branch `pull_request_target` workflow with contents and
-pull-request write permissions. Never check out or execute PR code in this
+base-branch `pull_request_target` workflow with contents and
+pull-request write permissions, referencing the protected central `main` branch. Never check out or execute PR code in this
 privileged workflow.
 
 Every dependency in a group must have a known minor or patch update and a
