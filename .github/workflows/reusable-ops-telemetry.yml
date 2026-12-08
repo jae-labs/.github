@@ -1,4 +1,4 @@
-name: Observed CI telemetry
+name: CI telemetry
 
 on:
   workflow_call:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   publish:
-    name: Publish observed CI telemetry
+    name: Publish CI telemetry
     if: >-
       ${{ github.event_name == 'workflow_run' &&
           github.run_attempt == 1 &&

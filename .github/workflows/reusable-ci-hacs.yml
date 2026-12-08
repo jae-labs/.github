@@ -73,9 +73,27 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  integration-validation:
-    name: HACS & Hassfest
-    uses: ./.github/workflows/reusable-ops-hacs-validation.yml
+  hassfest:
+    name: Hassfest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate integration metadata
+        uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235
+
+  hacs:
+    name: HACS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Validate HACS repository
+        uses: hacs/action@d556e736723344f83838d08488c983a15381059a # ratchet:hacs/action@22.5.0
+        with:
+          category: integration
+          comment: "false"
 
   security:
     name: Security
@@ -93,7 +111,7 @@ jobs:
   ci-gate:
     name: CI Gate
     if: ${{ always() }}
-    needs: [checks, integration-validation, security, dependency-review]
+    needs: [checks, hassfest, hacs, security, dependency-review]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -104,14 +122,16 @@ jobs:
           expected: >-
             {
               "checks": "success",
-              "integration-validation": "success",
+              "hassfest": "success",
+              "hacs": "success",
               "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
               "dependency-review": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
             }
           actual: >-
             {
               "checks": "${{ needs.checks.result }}",
-              "integration-validation": "${{ needs.integration-validation.result }}",
+              "hassfest": "${{ needs.hassfest.result }}",
+              "hacs": "${{ needs.hacs.result }}",
               "security": "${{ needs.security.result }}",
               "dependency-review": "${{ needs.dependency-review.result }}"
             }
