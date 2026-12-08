@@ -47,7 +47,9 @@ unless baseline_call.fetch('secrets').keys == ['HONEYCOMB_API_KEY']
   abort 'Only the named Honeycomb secret may be passed to CI Baseline.'
 end
 security_call = (security['on'] || security[true]).fetch('workflow_call')
-abort 'CI Security must not accept secrets.' if security_call.key?('secrets')
+unless security_call.fetch('secrets') == { 'HONEYCOMB_API_KEY' => { 'required' => false } }
+  abort 'CI Security may accept only the optional Honeycomb telemetry secret.'
+end
 
 codeql = security.fetch('jobs').fetch('codeql-delta')
 matrix = codeql.fetch('strategy').fetch('matrix').fetch('language')

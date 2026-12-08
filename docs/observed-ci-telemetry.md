@@ -22,3 +22,9 @@ Source metadata uses `ci.workflow.name`, `ci.workflow.head_sha`,
 validated. The PR number is omitted when GitHub supplies no association.
 `github.*` identifies the publisher, not the observed CI. Use
 `ci.workflow.elapsed_ms` rather than Buildevents root duration for CI latency.
+
+Job diagnostics use the same Buildevents root format (`ci.signal=job`).
+Security and dependency review workflows receive the optional Honeycomb key
+explicitly from their trusted CI caller. Telemetry must not change the job
+result; fork and Dependabot runs remain excluded from direct secret-backed
+job instrumentation.

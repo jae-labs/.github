@@ -407,6 +407,8 @@ jobs:
     name: Security
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/ci-security.yml
+    secrets:
+      HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
     permissions:
       contents: read
       actions: read
@@ -421,6 +423,8 @@ jobs:
       contents: read
       pull-requests: read
     uses: ./.github/workflows/dependency-review-shared.yml
+    secrets:
+      HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
     with:
       paths: |-
         package.json
