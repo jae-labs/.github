@@ -69,7 +69,7 @@ module CIContract
     inputs = evaluators.first['with']
     return ['CI Gate evaluator must declare expected and actual maps'] unless inputs.is_a?(Hash)
 
-    maps = %w[expected actual].map { |name| JSON.parse(inputs.fetch(name), object_class: UniqueResultMap) }
+    maps = %w[expected actual].map { |name| JSON.parse(inputs.fetch(name), object_class: UniqueResultMap, allow_duplicate_key: false) }
     unless maps.all? { |map| map.is_a?(Hash) && map.keys.sort == needs.sort }
       return ['CI Gate expected and actual maps must each cover exactly the jobs listed in needs']
     end

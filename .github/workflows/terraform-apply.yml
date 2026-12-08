@@ -72,7 +72,7 @@ jobs:
          (inputs.module-path == 'oci' && inputs.provider-token-name == '') ||
          (inputs.module-path == 'sentry' && inputs.provider-token-name == 'SENTRY_AUTH_TOKEN') ||
          (inputs.module-path == 'tailscale' && inputs.provider-token-name == 'TAILSCALE_API_KEY')) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: production
     concurrency:
       group: terraform-execution-${{ github.repository }}

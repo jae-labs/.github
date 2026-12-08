@@ -10,7 +10,7 @@ permissions:
 jobs:
   checks:
     name: CI validation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Honeycomb Buildevents
@@ -77,7 +77,7 @@ jobs:
     name: CI Gate
     if: ${{ always() }}
     needs: [checks, security]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:

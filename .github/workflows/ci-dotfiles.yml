@@ -10,7 +10,7 @@ permissions:
 jobs:
   checks:
     name: CI validation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Honeycomb Buildevents
@@ -102,7 +102,9 @@ jobs:
           files=()
           shebang_pattern='^#![[:space:]]*([^[:space:]]*/)?((env[[:space:]]+(-S[[:space:]]+)?)([^[:space:]]*/)?|)(ba)?sh([[:space:]]|$)'
           while IFS= read -r -d '' file; do
-            [ -f "$file" ] && [ ! -L "$file" ] || continue
+            if [ ! -f "$file" ] || [ -L "$file" ]; then
+              continue
+            fi
             IFS= read -r first_line < "$file" || continue
             if [[ "$first_line" =~ $shebang_pattern ]]; then
               files+=("$file")
@@ -134,7 +136,7 @@ jobs:
   codeql-rust:
     name: CodeQL baseline comparison (rust)
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     permissions:
       contents: read
@@ -163,7 +165,7 @@ jobs:
     name: CI Gate
     if: ${{ always() }}
     needs: [checks, security, codeql-rust]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:

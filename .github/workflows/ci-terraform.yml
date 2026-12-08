@@ -13,7 +13,8 @@ permissions:
 jobs:
   actionlint:
     name: GitHub Actions Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Record CI job start for Buildevents
         id: honeycomb_job_started
@@ -25,6 +26,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 2
 
       - name: Run actionlint
@@ -94,7 +96,8 @@ jobs:
   # --- TERRAFORM JOBS ---
   tf-fmt:
     name: Terraform Format Check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Record CI job start for Buildevents
         id: honeycomb_job_started
@@ -106,6 +109,8 @@ jobs:
 
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Read pinned Terraform version
         id: terraform-version
@@ -161,7 +166,8 @@ jobs:
 
   tf-tflint:
     name: Terraform Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Record CI job start for Buildevents
         id: honeycomb_job_started
@@ -173,6 +179,8 @@ jobs:
 
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup TFLint
         uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # ratchet:terraform-linters/setup-tflint@v6.3.2
@@ -220,7 +228,8 @@ jobs:
 
   tf-validate:
     name: Terraform Validate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       matrix:
         module:
@@ -245,6 +254,8 @@ jobs:
 
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Read pinned Terraform version
         id: terraform-version
@@ -319,7 +330,7 @@ jobs:
   terraform-misconfiguration:
     if: github.event_name == 'pull_request'
     name: Terraform misconfiguration report
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout pull request merge commit
@@ -432,7 +443,7 @@ jobs:
       contents: read
       pull-requests: read
     name: Review dependency changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
@@ -471,7 +482,8 @@ jobs:
     name: CI Gate
     if: ${{ always() }}
     needs: [actionlint, tf-fmt, tf-tflint, tf-validate, security, terraform-misconfiguration, dependency-review]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions: {}
     steps:
       - name: Record CI job start for Buildevents
