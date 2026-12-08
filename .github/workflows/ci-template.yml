@@ -92,6 +92,8 @@ jobs:
       actions: read
       checks: read
     uses: ./.github/workflows/ci-security.yml
+    secrets:
+      HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
     with:
       include-local-actions: false
 
