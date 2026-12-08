@@ -264,6 +264,8 @@ jobs:
     needs: changed-paths
     if: needs.changed-paths.outputs.formula == 'true'
     uses: ./.github/workflows/homebrew-formula-audit.yml
+    secrets:
+      HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
 
   ci-gate:
     name: CI Gate

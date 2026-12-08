@@ -149,6 +149,8 @@ jobs:
   integration-validation:
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/eufy-integration-validation.yml
+    secrets:
+      HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
 
   dependency-review:
     if: github.event_name == 'pull_request'
