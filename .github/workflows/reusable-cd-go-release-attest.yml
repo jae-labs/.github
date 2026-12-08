@@ -27,7 +27,7 @@ jobs:
       github.actor != 'github-actions[bot]' &&
       github.workflow_ref == format('jae-labs/flashcards/.github/workflows/release.yml@{0}', github.ref) &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
-    uses: ./.github/workflows/flashcards-release-build.yml
+    uses: ./.github/workflows/reusable-cd-go-release-build.yml
     permissions:
       contents: read
 

@@ -34,6 +34,86 @@ jobs:
             ruby -c "$f"
           done
 
+      - name: Verify Flashcards release checksums and provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import re
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          formula = Path("flashcards.rb").read_text()
+          tag_pattern = r"v[0-9]+\.[0-9]+\.[0-9]+(?:[.-][A-Za-z0-9]+)*"
+          asset_url = rf"https://github\.com/jae-labs/flashcards/releases/download/{tag_pattern}/flashcards-darwin-(?:arm64|amd64)"
+          assets = re.findall(rf"""^ +url "({asset_url})"\n +sha256 (['"])([0-9a-f]{{64}})\2$""", formula, re.M)
+          if len(assets) != 2:
+              raise SystemExit("Expected two SHA-256-pinned Flashcards assets")
+          tags = {url.rsplit("/", 2)[-2] for url, _, _ in assets}
+          if len(tags) != 1:
+              raise SystemExit("The macOS assets must come from the same Flashcards tag")
+          tag = tags.pop()
+          release = re.fullmatch(r"v([0-9]+)\.([0-9]+)\.([0-9]+)(?:[.-][A-Za-z0-9]+)*", tag)
+          if release is None:
+              raise SystemExit("Invalid Flashcards release tag")
+          version = tuple(map(int, release.groups()))
+          # The applied Homebrew policy and the producer must use the same cutover.
+          signer = (
+              "jae-labs/flashcards/.github/workflows/release.yml"
+              if version < (0, 0, 29)
+              else "jae-labs/.github/.github/workflows/reusable-cd-go-release-attest.yml"
+          )
+          release_url = f"https://github.com/jae-labs/flashcards/releases/download/{tag}"
+          expected = {f"{release_url}/flashcards-darwin-{arch}" for arch in ("arm64", "amd64")}
+          if {url for url, _, _ in assets} != expected:
+              raise SystemExit("Expected the two exact macOS assets for the Flashcards tag")
+          # Older formula revisions may explicitly specify the version; it must agree with the URLs.
+          declarations = re.findall(r"^ +version\b.*$", formula, re.M)
+          if declarations:
+              quoted_tag = re.fullmatch(rf""" +version (['"])(v?{tag_pattern[1:]})\1""", declarations[0])
+              if len(declarations) != 1 or not quoted_tag or f"v{quoted_tag[2].removeprefix('v')}" != tag:
+                  raise SystemExit("Explicit formula version does not match the Flashcards tag")
+          # Only releases already published before the provenance rollout are checksum-only.
+          legacy_tags = {f"v0.0.{patch}" for patch in range(1, 11)}
+          with tempfile.TemporaryDirectory() as temp:
+              verifier = None
+              if tag not in legacy_tags:
+                  # Pin the verifier independently of runner image updates.
+                  archive = Path(temp) / "gh.tar.gz"
+                  subprocess.run([
+                      "curl", "--fail", "--location", "--silent", "--show-error", "--retry", "3",
+                      "--output", str(archive),
+                      "https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_linux_amd64.tar.gz",
+                  ], check=True)
+                  with archive.open("rb") as stream:
+                      if hashlib.file_digest(stream, "sha256").hexdigest() != "a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033":
+                          raise SystemExit("GitHub CLI checksum mismatch")
+                  subprocess.run([
+                      "tar", "-xzf", str(archive), "-C", temp, "--strip-components=2",
+                      "gh_2.106.0_linux_amd64/bin/gh",
+                  ], check=True)
+                  verifier = str(Path(temp) / "gh")
+              for index, (url, _, digest) in enumerate(assets):
+                  target = Path(temp) / str(index)
+                  subprocess.run(["curl", "--fail", "--location", "--silent", "--show-error", "--retry", "3", "--output", str(target), url], check=True)
+                  actual = hashlib.file_digest(target.open("rb"), "sha256").hexdigest()
+                  if actual != digest:
+                      raise SystemExit(f"Checksum mismatch: {url}")
+                  if verifier is not None:
+                      subprocess.run([
+                          verifier, "attestation", "verify", str(target),
+                          "--repo", "jae-labs/flashcards",
+                          "--signer-workflow", signer,
+                          "--source-ref", "refs/heads/main",
+                          "--deny-self-hosted-runners",
+                      ], check=True)
+              if tag in legacy_tags:
+                  print(f"{tag}: verified both checksums; this release predates build attestations.")
+          PY
+
+
   formula-audit:
     name: Homebrew formula audit
     uses: ./.github/workflows/reusable-ops-homebrew-audit.yml

@@ -27,7 +27,7 @@ GITHUB_API_BASE = "https://api.github.com"
 
 VALID_WORKFLOW_RESULTS = {"success", "failure", "timed_out", "cancelled"}
 VALID_WORKFLOW_EVENTS = {"pull_request", "push"}
-WORKFLOW_SLO_NAMES = {"CI", "Test scanner"}
+WORKFLOW_SLO_NAMES = {"CI"}
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 BRANCH_RE = re.compile(r"^[a-zA-Z0-9._/-]+$")
 POS_INT_RE = re.compile(r"^[1-9][0-9]*$")

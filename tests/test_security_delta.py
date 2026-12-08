@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/security-delta-reusable.yml"
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/reusable-ops-security-delta.yml"
 SCRIPT_INDENT = " " * 10
 
 

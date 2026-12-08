@@ -20,12 +20,12 @@ def check_gate(workflow, filename, name)
     abort "#{filename}: the gate must always run without token permissions"
   end
   expected = jobs.keys - ['ci-gate']
-  if %w[ci-eufy.yml reusable-ci-hacs.yml].include?(filename)
+  if filename == 'reusable-ci-hacs.yml'
     publish = jobs.fetch('publish-coverage')
     publish_on_main = "!cancelled() && needs.ci-gate.result == 'success' && #{CIContract::MAIN_PUSH}"
     unless Array(publish['needs']) == ['ci-gate'] &&
            CIContract.expression(publish['if']) == publish_on_main
-      abort 'Eufy/HACS coverage publishing must run only on main after the gate.'
+      abort 'HACS coverage publishing must run only on main after the gate.'
     end
     expected.delete('publish-coverage')
   end
@@ -37,19 +37,8 @@ def check_gate(workflow, filename, name)
   abort "#{filename}: #{errors.join('; ')}" unless errors.empty?
 end
 
-baseline = reusable_workflow('ci-baseline.yml')
-security = reusable_workflow('ci-security.yml')
-check_gate(baseline, 'ci-baseline.yml', 'CI Gate')
-check_gate(security, 'ci-security.yml', 'Security Gate')
-
-baseline_call = (baseline['on'] || baseline[true]).fetch('workflow_call')
-unless baseline_call.fetch('secrets').keys == ['HONEYCOMB_API_KEY']
-  abort 'Only the named Honeycomb secret may be passed to CI Baseline.'
-end
-security_call = (security['on'] || security[true]).fetch('workflow_call')
-unless security_call.fetch('secrets') == { 'HONEYCOMB_API_KEY' => { 'required' => false } }
-  abort 'CI Security may accept only the optional Honeycomb telemetry secret.'
-end
+security = reusable_workflow('reusable-ci-security.yml')
+check_gate(security, 'reusable-ci-security.yml', 'Security Gate')
 
 codeql = security.fetch('jobs').fetch('codeql-delta')
 matrix = codeql.fetch('strategy').fetch('matrix').fetch('language')
@@ -64,30 +53,9 @@ unless JSON.parse(gate_maps.fetch('expected')).fetch('codeql-delta') == 'success
   abort 'The security gate must fail unless the CodeQL comparison succeeds.'
 end
 
-security_job = baseline.fetch('jobs').fetch('security')
-unless security_job.fetch('uses') == './.github/workflows/ci-security.yml' &&
-       CIContract.expression(security_job.fetch('if')) == "github.event_name == 'pull_request'"
-  abort 'CI Baseline must require the shared security workflow on pull requests.'
-end
-profiles = Dir.glob(File.expand_path('../../workflows/ci-*.yml', __dir__))
+profiles = Dir.glob(File.expand_path('../../workflows/reusable-ci-*.yml', __dir__))
+abort 'Expected canonical reusable-ci-*.yml workflows' if profiles.size < 2
 profiles.each do |path|
-  name = File.basename(path)
-  next if %w[ci-baseline.yml ci-security.yml].include?(name)
-
-  profile = reusable_workflow(name)
-  check_gate(profile, name, 'CI Gate')
-  jobs = profile.fetch('jobs')
-  security = jobs.values.select { |job| job['uses'] == './.github/workflows/ci-security.yml' }
-  unless security.size == 1 &&
-         CIContract.expression(security.first['if']) == "github.event_name == 'pull_request'"
-    abort "#{name}: expected exactly one required shared security lane for pull requests"
-  end
-end
-reusable_security = reusable_workflow('reusable-ci-security.yml')
-check_gate(reusable_security, 'reusable-ci-security.yml', 'Security Gate')
-
-reusable_profiles = Dir.glob(File.expand_path('../../workflows/reusable-ci-*.yml', __dir__))
-reusable_profiles.each do |path|
   name = File.basename(path)
   next if name == 'reusable-ci-security.yml'
 
