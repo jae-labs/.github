@@ -5,7 +5,7 @@ Emits:
   1. One workflow root event (ci.signal="workflow") for the 2 observed CI SLOs
      (CI Success, CI Speed) and the CI Reliability board.
   2. One job root event per completed job in the run attempt (ci.signal="job")
-     for the GHA Buildevents and CI job diagnostics boards.
+     for the CI job diagnostics board.
 """
 
 from __future__ import annotations
