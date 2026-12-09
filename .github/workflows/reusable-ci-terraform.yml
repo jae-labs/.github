@@ -21,8 +21,62 @@ permissions:
   pull-requests: read
 
 jobs:
+  changes:
+    name: Detect Terraform changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tf: ${{ steps.detect.outputs.tf }}
+      modules: ${{ steps.detect.outputs.modules }}
+      run_validate: ${{ steps.detect.outputs.run_validate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changed Terraform modules
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          ALL_MODULES: ${{ inputs.modules }}
+        run: |
+          set -euo pipefail
+          python3 - "$EVENT_NAME" "$BASE_SHA" "$ALL_MODULES" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, re, subprocess, sys
+          event_name, base_sha, raw_mods = sys.argv[1], sys.argv[2], sys.argv[3]
+          all_mods = json.loads(raw_mods)
+
+          if event_name != "pull_request" or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
+              print("tf=true")
+              print(f"modules={json.dumps(all_mods)}")
+              print(f"run_validate={'true' if all_mods else 'false'}")
+              sys.exit(0)
+
+          files = [f for f in subprocess.check_output(
+              ["git", "diff", "--name-only", f"{base_sha}...HEAD"], text=True
+          ).splitlines() if f]
+
+          shared_tf = re.compile(r"^(\.terraform-version|\.tflint\.hcl|Makefile|\.github/workflows/ci\.yml|scripts/.*)$")
+          if not files or any(shared_tf.match(f) for f in files):
+              print("tf=true")
+              print(f"modules={json.dumps(all_mods)}")
+              print(f"run_validate={'true' if all_mods else 'false'}")
+              sys.exit(0)
+
+          changed_mods = [m for m in all_mods if any(f == m or f.startswith(f"{m}/") for f in files)]
+          any_tf = bool(changed_mods) or any(f.endswith((".tf", ".tfvars", ".tfvars.json", ".hcl")) for f in files)
+          print(f"tf={'true' if any_tf else 'false'}")
+          print(f"modules={json.dumps(changed_mods)}")
+          print(f"run_validate={'true' if changed_mods else 'false'}")
+          PY
+
   tf-fmt:
     name: Terraform Format
+    needs: [changes]
+    if: needs.changes.outputs.tf == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -47,6 +101,8 @@ jobs:
 
   tf-tflint:
     name: Terraform Lint
+    needs: [changes]
+    if: needs.changes.outputs.tf == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -62,10 +118,12 @@ jobs:
 
   tf-validate:
     name: Terraform Validate (${{ matrix.module }})
+    needs: [changes]
+    if: needs.changes.outputs.run_validate == 'true'
     strategy:
       fail-fast: false
       matrix:
-        module: ${{ fromJSON(inputs.modules) }}
+        module: ${{ fromJSON(needs.changes.outputs.modules) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -100,7 +158,8 @@ jobs:
 
   tf-misconfig:
     name: Terraform misconfiguration report
-    if: github.event_name == 'pull_request'
+    needs: [changes]
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.tf == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -129,7 +188,7 @@ jobs:
   ci-gate:
     name: CI Gate
     if: ${{ always() }}
-    needs: [tf-fmt, tf-tflint, tf-validate, tf-misconfig, security, dependency-review]
+    needs: [changes, tf-fmt, tf-tflint, tf-validate, tf-misconfig, security, dependency-review]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -139,15 +198,17 @@ jobs:
         with:
           expected: >-
             {
-              "tf-fmt": "success",
-              "tf-tflint": "success",
-              "tf-validate": "success",
-              "tf-misconfig": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
+              "changes": "success",
+              "tf-fmt": "${{ needs.changes.outputs.tf == 'true' && 'success' || 'skipped' }}",
+              "tf-tflint": "${{ needs.changes.outputs.tf == 'true' && 'success' || 'skipped' }}",
+              "tf-validate": "${{ needs.changes.outputs.run_validate == 'true' && 'success' || 'skipped' }}",
+              "tf-misconfig": "${{ github.event_name == 'pull_request' && needs.changes.outputs.tf == 'true' && 'success' || 'skipped' }}",
               "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
               "dependency-review": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
             }
           actual: >-
             {
+              "changes": "${{ needs.changes.result }}",
               "tf-fmt": "${{ needs.tf-fmt.result }}",
               "tf-tflint": "${{ needs.tf-tflint.result }}",
               "tf-validate": "${{ needs.tf-validate.result }}",
