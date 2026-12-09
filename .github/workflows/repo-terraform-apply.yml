@@ -84,7 +84,7 @@ jobs:
 
     steps:
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: ${{ (inputs.module-path == 'honeycomb' || inputs.module-path == 'github') && '0' || '1' }}
           persist-credentials: false
@@ -98,7 +98,7 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # ratchet:hashicorp/setup-terraform@v4.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
         with:
           terraform_version: ${{ steps.honeycomb-terraform.outputs.version }}
           terraform_wrapper: ${{ inputs.module-path != 'honeycomb' && inputs.module-path != 'github' }}
@@ -251,7 +251,6 @@ jobs:
             | sed -E 's/\[id=[^]]+\]/[id=redacted]/g' \
             | { grep -E "${FILTER}" || true; }
           if [[ "$TF_MODULE_PATH" == 'github' ]]; then
-            # Protect GitHub repository and branch settings from accidental removals or replacements.
             if ! terraform show -json "$plan_file" 2>/dev/null | jq -e '
               (.errored != true and .complete != false) and
               all(.resource_changes[]?; (.change.actions | index("delete")) == null)
@@ -274,7 +273,6 @@ jobs:
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           TAILSCALE_API_KEY: ${{ secrets.TAILSCALE_API_KEY }}
-          # OCI environment variables
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
           OCI_PRIVATE_KEY_PATH: /tmp/oci-api-key.pem
           OCI_REGION: ${{ secrets.OCI_REGION }}
@@ -285,7 +283,6 @@ jobs:
           TF_VAR_OCI_SSH_AUTHORIZED_KEYS: ${{ secrets.TF_VAR_OCI_SSH_AUTHORIZED_KEYS }}
           TF_VAR_SSH_INGRESS_CIDR: ${{ secrets.TF_VAR_SSH_INGRESS_CIDR }}
           TF_VAR_TAILSCALE_AUTH_KEY: ${{ secrets.TF_VAR_TAILSCALE_AUTH_KEY }}
-          # Grafana environment variables
           GRAFANA_AUTH: ${{ secrets.GRAFANA_AUTH }}
           GRAFANA_SM_ACCESS_TOKEN: ${{ secrets.GRAFANA_SM_ACCESS_TOKEN }}
           GRAFANA_SM_URL: ${{ secrets.GRAFANA_SM_URL }}
