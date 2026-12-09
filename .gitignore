@@ -4,15 +4,36 @@
 # Windows
 Thumbs.db
 
-# IDEs
+# IDEs and editors
 .vscode/
 .idea/
+*.swp
+*.swo
 
 # Environment files
 .env
 .env.*
+!.env.example
+
+# Python (tests)
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
 
 # Temporary files
 *.log
 tmp/
 .cache/
+
+# Agent and AI tooling state
+.claude/
+.codex/
+.antigravitycli/
