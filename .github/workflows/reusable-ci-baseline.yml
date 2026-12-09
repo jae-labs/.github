@@ -11,10 +11,6 @@ on:
         description: Run bash -n and ShellCheck on shell scripts.
         type: boolean
         default: false
-      lefthook:
-        description: Set up mise and run lefthook pre-commit and pre-push checks.
-        type: boolean
-        default: false
       make-target:
         description: Optional Makefile target to run for repo-specific checks.
         type: string
@@ -69,28 +65,6 @@ jobs:
             bash -n "$script"
           done
           shellcheck --severity=error "${scripts[@]}"
-
-      - name: Set up mise
-        if: inputs.lefthook
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # ratchet:jdx/mise-action@v5.5.0
-
-      - name: Install pnpm dependencies
-        if: ${{ inputs.lefthook && hashFiles('pnpm-lock.yaml') != '' }}
-        shell: bash
-        run: pnpm install --frozen-lockfile
-
-      - name: Install npm dependencies
-        if: ${{ inputs.lefthook && hashFiles('package-lock.json') != '' }}
-        shell: bash
-        run: npm ci
-
-      - name: Run lefthook checks
-        if: inputs.lefthook
-        shell: bash
-        run: |
-          set -euo pipefail
-          lefthook run pre-commit --all-files
-          lefthook run pre-push --all-files
 
       - name: Run Make target
         if: inputs.make-target != ''
