@@ -21,7 +21,6 @@ def verify_gate(workflow, filename, expected_name)
   abort "#{filename}: gate must use if: always()" unless gate.fetch('if').to_s.include?('always()')
 
   expected_needs = jobs.keys - ['ci-gate']
-  expected_needs.delete('publish-coverage') if filename == 'reusable-ci-hacs.yml'
   needs = Array(gate.fetch('needs'))
   abort "#{filename}: gate needs #{needs.sort} != #{expected_needs.sort}" unless needs.sort == expected_needs.sort
 
