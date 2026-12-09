@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 10
     steps:
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
@@ -36,7 +36,7 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # ratchet:hashicorp/setup-terraform@v4.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
         with:
           terraform_version: ${{ steps.terraform.outputs.version }}
           terraform_wrapper: false
@@ -174,7 +174,6 @@ jobs:
                   if isinstance(payload, list):
                       remote[kind] = sum(isinstance(entry, dict) and entry.get(key_name) in known
                                          for entry in payload)
-          # Count schema coverage for the fields actually referenced by the preview SLIs.
           expected_columns = {
               "event.kind", "ci.policy.scope", "ci.feedback.hard_deadline_seconds",
               "ci.repository", "ci.feedback.state", "ci.feedback.elapsed_ms",
@@ -187,7 +186,6 @@ jobs:
               remote["source_columns_present"] = len(expected_columns & present)
               remote["source_columns_required"] = len(expected_columns)
 
-          # Provider v0.57.0 uses the environment route for the `datasets` form.
           result, payload = get("/1/slos/__all__")
           remote["slos_environment_status"] = result if isinstance(payload, list) or result != "ok" else "unexpected_shape"
           if isinstance(payload, list):
@@ -305,8 +303,6 @@ jobs:
                   or str(plan.get("format_version", "")).split(".", 1)[0] != "1"):
               raise ValueError("incomplete or unsupported plan")
 
-          # Output is restricted to fixed categories and integer counters.
-          # Never publish values, resource addresses, field names, or raw diagnostics.
           entries = [e for e in plan.get("resource_changes", []) if e.get("mode") == "managed"]
           drift = [e for e in plan.get("resource_drift", []) if e.get("mode") == "managed"]
           outcomes = {e["address"]: e for e in entries}
@@ -321,7 +317,6 @@ jobs:
                   continue
               after = outcomes.get(entry["address"], {})
               lifecycle = after.get("change", {})
-              # Terraform may omit unchanged entries from resource_changes.
               if after and (lifecycle.get("actions") != ["no-op"] or lifecycle.get("importing")
                             or after.get("previous_address")):
                   categories["managed_change"] += 1

@@ -2,14 +2,25 @@
 
 ## Overview
 
-Central GitHub organization repository for `jae-labs` (`profile/`, `CODEOWNERS`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, shared workflows, composite actions, and policy tests).
+Central GitHub organization repository for `jae-labs`. This repository hosts org-wide community health and governance files (`profile/`, `CODEOWNERS`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`), shared reusable workflows, centrally hosted repo workflows, composite actions, and policy tests.
 
-## Philosophy
+## Engineering Principles
 
-1. **One place to update:** Consumer repos stay thin and declarative; shared CI/CD, security, auditing, and telemetry live here and are called at `@main`.
-2. **Ecosystem-first CI, `Makefile` for repo-unique logic:** Shared `reusable-ci-<ecosystem>.yml` workflows handle toolchain setup, caching, security gating, and `CI Gate`. Repo-specific build/test commands live in each repo's `Makefile` (`make ci`).
-3. **Zero inline telemetry boilerplate:** `reusable-ops-telemetry.yml` runs on `workflow_run: completed` (no PR code checkout) and publishes both workflow SLO events (`ci.signal=workflow`) and per-job diagnostic root spans (`ci.signal=job`, via GitHub Actions Jobs API) to Honeycomb (`gha-builds`) in one batch call.
-4. **Fail-closed & least-privilege:** Top-level `permissions: {}`, scoped per-job permissions, SHA-pinned third-party actions with `# ratchet:` annotations, and a permissionless `CI Gate` using `ci-gate-results@main`.
+Every repository and workflow in `jae-labs` follows six core principles:
+
+- **Reusability**: One place to update. Shared CI/CD, security, auditing, governance, and telemetry live in `jae-labs/.github` and are called at `@main`; consumer repos stay thin and declarative.
+- **Predictability**: Pin toolchains, lockfiles, and third-party action commit SHAs. Workflows fail closed on missing checks or ambiguous inputs.
+- **Consistency**: Standardize repo layout, `README.md` structure, `Makefile` (`make ci`), `lefthook.yml`, `.gitignore`, `CODEOWNERS` (`* @jae-labs/maintainers`), `.markdownlint-cli2.yaml`, and daily grouped `dependabot.yml`.
+- **Idempotency**: Scripts, hooks, builds, and CI jobs must produce the same result when re-run without unintended side effects.
+- **Correctness**: All changes go through pull requests with passing `CI Gate` (`ci-gate-results@main`) and strict branch protection; never bypass checks.
+- **Simplicity**: Avoid unnecessary abstractions, inline workflow boilerplate, comments in workflow YAML files, and extra `docs/` directories (keep `docs/` only in complex multi-service projects like `jobpulse`).
+
+## Architecture & Conventions
+
+1. **Ecosystem-first CI, `Makefile` for repo-unique logic**: Shared `reusable-ci-<ecosystem>.yml` workflows handle toolchain setup, caching, path-filtered change detection, security gating, and `CI Gate`. Repo-specific build/lint/test commands live in each repo's `Makefile` (`make ci`).
+2. **Zero inline telemetry boilerplate**: `reusable-ops-telemetry.yml` runs on `workflow_run: completed` (no PR code checkout) and publishes workflow SLO events (`ci.signal=workflow`) and per-job diagnostic root spans (`ci.signal=job`) to Honeycomb (`gha-builds`).
+3. **Fail-closed & least-privilege**: Top-level `permissions: {}`, scoped per-job permissions, SHA-pinned third-party actions, PR triggers `[opened, synchronize, reopened, ready_for_review]` (no `edited`), no comments in workflow YAML files, and a permissionless `CI Gate` using `ci-gate-results@main`.
+4. **Default security coverage**: Bandit is enabled by default in `reusable-ops-security-advisory.yml` and `reusable-ops-security-delta.yml` (auto-scanning tracked non-test `*.py` files using Python 3.14 and skipping cleanly on non-Python repos).
 
 ## Workflow Naming Convention
 
@@ -18,7 +29,7 @@ Central GitHub organization repository for `jae-labs` (`profile/`, `CODEOWNERS`,
 | *(none)* | Runs on `jae-labs/.github` itself | `ci.yml`, `ci-telemetry.yml`, `dependabot-auto-merge.yml`, `license-report.yml`, `security-advisory.yml`, `link-checks.yml` |
 | `reusable-ci-*.yml` | Org-wide ecosystem CI & security | `reusable-ci-baseline.yml`, `reusable-ci-python.yml`, `reusable-ci-node.yml`, `reusable-ci-go.yml`, `reusable-ci-hacs.yml`, `reusable-ci-terraform.yml`, `reusable-ci-homebrew.yml`, `reusable-ci-security.yml` |
 | `reusable-cd-*.yml` | Org-wide ecosystem CD | `reusable-cd-hacs-release.yml` |
-| `reusable-ops-*.yml` | Org-wide governance, auditing & telemetry | `reusable-ops-telemetry.yml`, `reusable-ops-dependabot-automerge.yml`, `reusable-ops-dependency-review.yml`, `reusable-ops-license-report.yml`, `reusable-ops-security-advisory.yml`, `reusable-ops-security-delta.yml`, `reusable-ops-workflow-audit.yml`, `reusable-ops-link-checks.yml` |
+| `reusable-ops-*.yml` | Org-wide governance, auditing & telemetry | `reusable-ops-telemetry.yml`, `reusable-ops-dependabot-automerge.yml`, `reusable-ops-dependency-review.yml`, `reusable-ops-license-report.yml`, `reusable-ops-security-advisory.yml`, `reusable-ops-security-delta.yml`, `reusable-ops-workflow-audit.yml`, `reusable-ops-link-checks.yml`, `reusable-ops-govulncheck.yml` |
 | `repo-<repo>-*.yml` | Repo-specific workflows hosted centrally | `repo-pages-deploy.yml`, `repo-tools-deploy.yml`, `repo-jobpulse-coverage.yml`, `repo-template-release.yml`, `repo-sentinel-scan.yml`, `repo-flashcards-release-build.yml`, `repo-flashcards-release-attest.yml`, `repo-terraform-apply.yml`, `repo-terraform-honeycomb-plan.yml`, `repo-terraform-honeycomb-diagnose.yml` |
 
 ## Shared Composite Actions (`.github/actions/`)
@@ -31,6 +42,18 @@ Only create a composite action when logic is shared across multiple workflows or
 - `link-checks` — Runs pinned `lychee` + `.github/scripts/check-links.py`.
 - `publish-telemetry` — Runs `.github/scripts/publish-telemetry.py` with `actions: read` only.
 
+## Standard Consumer Repo Baseline
+
+Every consumer repository in `jae-labs` should maintain:
+
+- **Consistent `README.md`**: Title, CI/license badges, concise overview, quick start, contributing link, agent notes (`AGENTS.md`), and license link.
+- **`AGENTS.md`**: Repo-specific layout/commands plus adherence to these org standards.
+- **`Makefile`**: Exposes `make ci` for repo-unique lint/test/build checks (where applicable).
+- **`lefthook.yml`** (`.lefthook.yml` in `dotfiles`): Pre-commit hooks (`markdownlint-cli2`, `actionlint`, `gitleaks`, plus ecosystem linters). Install locally with `lefthook install`.
+- **`.gitignore`**: Tailored to the repo's stack (build artifacts, caches, OS/IDE files, `.env*` with `!.env.example`, AI tooling state).
+- **Governance**: `CODEOWNERS` (`* @jae-labs/maintainers`), `.markdownlint-cli2.yaml`, daily grouped `.github/dependabot.yml`, MIT `LICENSE`.
+- **5 canonical thin workflows**: `ci.yml`, `ci-telemetry.yml`, `dependabot-auto-merge.yml`, `license-report.yml`, `security-advisory.yml` (all sentence-case `name:`, zero comments).
+
 ## Honeycomb Telemetry Contract (`gha-builds`)
 
 Managed in `jae-labs/terraform/honeycomb/` (2 boards, 2 SLOs). Do not rename or drop these fields without updating Terraform:
@@ -40,10 +63,10 @@ Managed in `jae-labs/terraform/honeycomb/` (2 boards, 2 SLOs). Do not rename or 
 
 ## CRUD Guidelines
 
-- **Onboard a new consumer repo:** Copy the 5 canonical workflow files (`ci.yml`, `ci-telemetry.yml`, `dependabot-auto-merge.yml`, `license-report.yml`, `security-advisory.yml`), call the matching `reusable-ci-<ecosystem>.yml@main`, set `concurrency.cancel-in-progress: ${{ github.event_name == 'pull_request' }}`, and put repo-unique checks in `Makefile` (`ci` target).
-- **Create a workflow here:** Choose the right prefix (`reusable-{ci,cd,ops}-*.yml` if shared across repos, `repo-<name>-*.yml` if single-repo). Include `timeout-minutes` on every runnable job, `permissions:` explicitly, `# ratchet:` comments on every SHA-pinned third-party action, and `--retry 3` on network downloads.
-- **Update a workflow here:** Changes to `@main` take effect immediately for all callers. Keep backwards compatibility or migrate callers in a 2-wave PR sequence (add new → migrate callers → delete old).
-- **Delete a workflow here:** Search the org (`gh search code`) to confirm zero callers before removing.
+- **Onboard a new consumer repo**: Start from `jae-labs/template`, switch `ci.yml` to the matching `reusable-ci-<ecosystem>.yml@main`, set `concurrency.cancel-in-progress: ${{ github.event_name == 'pull_request' }}`, and put repo-unique checks in `Makefile` (`ci` target).
+- **Create a workflow here**: Choose the right prefix (`reusable-{ci,cd,ops}-*.yml` if shared, `repo-<name>-*.yml` if single-repo). Include `timeout-minutes` on every runnable job, explicit `permissions:`, SHA-pinned third-party actions, zero comments, and `--retry 3` on network downloads.
+- **Update a workflow here**: Changes to `@main` take effect immediately for all callers. Keep backwards compatibility or migrate callers in a 2-wave PR sequence.
+- **Delete a workflow here**: Search the org (`gh search code`) to confirm zero callers before removing.
 
 ## Local Validation Commands
 
@@ -59,4 +82,4 @@ python3 -m unittest discover -s tests -v
 
 - Do not add secrets, private emails, or repo-specific implementation details to org-level community health files.
 - Ask before changing `SECURITY.md`, `CODEOWNERS`, or license terms.
-- All changes must go through a PR with passing CI checks; merge only after `CI Gate` passes.
+- All changes must go through a PR with passing `CI Gate` and squash-merge (branches auto-delete on merge).

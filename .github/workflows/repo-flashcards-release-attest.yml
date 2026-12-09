@@ -47,7 +47,7 @@ jobs:
     steps:
 
       - name: Download platform build artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # ratchet:actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: flashcards-*
           merge-multiple: true
@@ -73,12 +73,12 @@ jobs:
           done
 
       - name: Attest the published binaries and archives
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # ratchet:actions/attest@v4.2.2
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
           subject-path: dist/flashcards-*
 
       - name: Upload the exact attested assets for publication
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # ratchet:actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: attested-flashcards-release
           path: dist/flashcards-*
@@ -97,13 +97,13 @@ jobs:
     steps:
 
       - name: Checkout repo
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           fetch-tags: true
 
       - name: Download attested release assets
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # ratchet:actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: attested-flashcards-release
           path: dist
@@ -167,7 +167,6 @@ jobs:
           VERSION="${{ needs.release.outputs.version }}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-          # Download the darwin-arm64 binary to calculate SHA256
           curl --fail --location --retry 3 -o flashcards-darwin-arm64 \
             "https://github.com/jae-labs/flashcards/releases/download/${VERSION}/flashcards-darwin-arm64"
 
@@ -175,7 +174,6 @@ jobs:
           echo "sha256_arm64=$SHA256_ARM64" >> "$GITHUB_OUTPUT"
           echo "Darwin ARM64 SHA256: $SHA256_ARM64"
 
-          # Download the darwin-amd64 binary to calculate SHA256
           curl --fail --location --retry 3 -o flashcards-darwin-amd64 \
             "https://github.com/jae-labs/flashcards/releases/download/${VERSION}/flashcards-darwin-amd64"
 
@@ -184,7 +182,7 @@ jobs:
           echo "Darwin AMD64 SHA256: $SHA256_AMD64"
 
       - name: Checkout Homebrew tap
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: jae-labs/homebrew-formulae
           token: ${{ secrets.FLASHCARDS_HOMEBREW_TAP_TOKEN }}
