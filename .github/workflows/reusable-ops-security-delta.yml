@@ -51,6 +51,12 @@ jobs:
           version: v0.76.2
           cache: 'false'
 
+      - name: Set up Python 3.14 for Bandit
+        if: inputs.bandit
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # ratchet:actions/setup-python@v7.1.0
+        with:
+          python-version: "3.14"
+
       - name: Compare base and candidate without publishing raw reports
         env:
           USE_BANDIT: ${{ inputs.bandit }}
