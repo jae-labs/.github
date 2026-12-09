@@ -1,4 +1,4 @@
-name: CI Security
+name: CI / Security
 
 on:
   workflow_call:
@@ -24,6 +24,66 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect security scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      workflow_audit: ${{ steps.detect.outputs.workflow_audit }}
+      codeql_languages: ${{ steps.detect.outputs.codeql_languages }}
+      run_codeql: ${{ steps.detect.outputs.run_codeql }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # ratchet:actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changed files for security checks
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CODEQL_LANGUAGES: ${{ inputs.codeql-languages }}
+        run: |
+          set -euo pipefail
+          python3 - "$EVENT_NAME" "$BASE_SHA" "$CODEQL_LANGUAGES" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, re, subprocess, sys
+          event_name, base_sha, raw_langs = sys.argv[1], sys.argv[2], sys.argv[3]
+          langs = json.loads(raw_langs)
+
+          if event_name != "pull_request" or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
+              print("workflow_audit=true")
+              print(f"codeql_languages={json.dumps(langs)}")
+              print(f"run_codeql={'true' if langs else 'false'}")
+              sys.exit(0)
+
+          files = [f for f in subprocess.check_output(
+              ["git", "diff", "--name-only", f"{base_sha}...HEAD"], text=True
+          ).splitlines() if f]
+
+          workflow_audit = any(f.startswith(".github/") for f in files)
+
+          patterns = {
+              "actions": re.compile(r"^\.github/(workflows|actions)/"),
+              "javascript": re.compile(r"(\.(js|jsx|ts|tsx|mjs|cjs|astro)$|(^|/)(package\.json|package-lock\.json|pnpm-lock\.yaml)$)"),
+              "javascript-typescript": re.compile(r"(\.(js|jsx|ts|tsx|mjs|cjs|astro)$|(^|/)(package\.json|package-lock\.json|pnpm-lock\.yaml)$)"),
+              "python": re.compile(r"(\.py$|(^|/)(pyproject\.toml|uv\.lock|requirements.*\.txt)$)"),
+              "go": re.compile(r"(\.go$|(^|/)(go\.mod|go\.sum)$)"),
+              "ruby": re.compile(r"(\.rb$|(^|/)Gemfile(\.lock)?$)"),
+          }
+
+          active_langs = []
+          for lang in langs:
+              pat = patterns.get(lang)
+              if pat is None or any(pat.search(f) for f in files):
+                  active_langs.append(lang)
+
+          print(f"workflow_audit={'true' if workflow_audit else 'false'}")
+          print(f"codeql_languages={json.dumps(active_langs)}")
+          print(f"run_codeql={'true' if active_langs else 'false'}")
+          PY
+
   security-delta:
     uses: ./.github/workflows/reusable-ops-security-delta.yml
     with:
@@ -38,16 +98,20 @@ jobs:
     uses: ./.github/workflows/reusable-ops-license-report.yml
 
   workflow-audit:
+    needs: [changes]
+    if: needs.changes.outputs.workflow_audit == 'true'
     uses: ./.github/workflows/reusable-ops-workflow-audit.yml
     with:
       include-local-actions: ${{ inputs.include-local-actions }}
 
   codeql-delta:
     name: CodeQL baseline comparison (${{ matrix.language }})
+    needs: [changes]
+    if: needs.changes.outputs.run_codeql == 'true'
     strategy:
       fail-fast: false
       matrix:
-        language: ${{ fromJSON(inputs.codeql-languages) }}
+        language: ${{ fromJSON(needs.changes.outputs.codeql_languages) }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.codeql-timeout-minutes }}
     permissions:
@@ -75,7 +139,7 @@ jobs:
   ci-gate:
     name: Security Gate
     if: ${{ always() }}
-    needs: [security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-delta, stable-releases]
+    needs: [changes, security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-delta, stable-releases]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -85,15 +149,17 @@ jobs:
         with:
           expected: >-
             {
+              "changes": "success",
               "stable-releases": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
               "security-delta": "success",
               "pr-security-advisory": "success",
               "pr-license-report": "success",
-              "workflow-audit": "success",
-              "codeql-delta": "success"
+              "workflow-audit": "${{ needs.changes.outputs.workflow_audit == 'true' && 'success' || 'skipped' }}",
+              "codeql-delta": "${{ needs.changes.outputs.run_codeql == 'true' && 'success' || 'skipped' }}"
             }
           actual: >-
             {
+              "changes": "${{ needs.changes.result }}",
               "stable-releases": "${{ needs.stable-releases.result }}",
               "security-delta": "${{ needs.security-delta.result }}",
               "pr-security-advisory": "${{ needs.pr-security-advisory.result }}",
