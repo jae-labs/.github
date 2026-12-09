@@ -5,9 +5,9 @@ name: Reusable security delta
   workflow_call:
     inputs:
       bandit:
-        description: Check scoped Home Assistant Python code.
+        description: Check tracked Python source files for high-severity issues.
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -75,13 +75,7 @@ jobs:
                 --download-db-only --no-progress > "$scan_dir/db.log" 2>&1; then
             fail 'Could not load the Trivy vulnerability database.'
           fi
-          if [[ "$USE_BANDIT" == 'true' ]]; then
-            if ! python3 -m venv "$scan_dir/venv" > "$scan_dir/bandit-install.log" 2>&1 ||
-               ! "$scan_dir/venv/bin/python" -m pip --isolated --disable-pip-version-check \
-                  install --no-cache-dir 'bandit==1.9.4' >> "$scan_dir/bandit-install.log" 2>&1; then
-              fail 'Could not install Bandit.'
-            fi
-          fi
+          bandit_ready=false
           cd "$GITHUB_WORKSPACE"
           for side in base candidate; do
             # The snapshots are data: do not run repo code, hooks, installers or builds.
@@ -97,16 +91,27 @@ jobs:
               fail 'Trivy could not complete one of the scans.'
             fi
             if [[ "$USE_BANDIT" == 'true' ]]; then
-              git -C "$side" ls-files -z -- ':(glob)custom_components/**/*.py' > "$scan_dir/python-paths"
+              git -C "$side" ls-files -z -- ':(glob)**/*.py' ':!:(glob)tests/**' ':!:(glob)**/tests/**' ':!:(glob)**/test_*.py' ':!:(glob)**/*_test.py' > "$scan_dir/python-paths"
               paths=()
               while IFS= read -r -d '' path; do
                 if [[ -f "$side/$path" ]]; then paths+=("$side/$path"); fi
               done < "$scan_dir/python-paths"
-              if (( ${#paths[@]} == 0 )); then fail 'No integration Python files to scan.'; fi
-              if ! "$scan_dir/venv/bin/bandit" --configfile "$scan_dir/trivy.yaml" \
-                    --severity-level high --confidence-level medium --ignore-nosec --debug --exit-zero -f json \
-                    -o "$scan_dir/$side-bandit.json" "${paths[@]}" > "$scan_dir/$side-bandit.log" 2>&1; then
-                fail 'Bandit could not complete one of the scans.'
+              if (( ${#paths[@]} == 0 )); then
+                printf '{"errors": [], "results": []}\n' > "$scan_dir/$side-bandit.json"
+              else
+                if [[ "$bandit_ready" != 'true' ]]; then
+                  if ! python3 -m venv "$scan_dir/venv" > "$scan_dir/bandit-install.log" 2>&1 ||
+                     ! "$scan_dir/venv/bin/python" -m pip --isolated --disable-pip-version-check \
+                        install --no-cache-dir 'bandit==1.9.4' >> "$scan_dir/bandit-install.log" 2>&1; then
+                    fail 'Could not install Bandit.'
+                  fi
+                  bandit_ready=true
+                fi
+                if ! "$scan_dir/venv/bin/bandit" --configfile "$scan_dir/trivy.yaml" \
+                      --severity-level high --confidence-level medium --ignore-nosec --debug --exit-zero -f json \
+                      -o "$scan_dir/$side-bandit.json" "${paths[@]}" > "$scan_dir/$side-bandit.log" 2>&1; then
+                  fail 'Bandit could not complete one of the scans.'
+                fi
               fi
             fi
           done
