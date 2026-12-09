@@ -5,9 +5,9 @@ name: Reusable security advisory
   workflow_call:
     inputs:
       bandit:
-        description: Check Home Assistant integration Python code for high-severity issues.
+        description: Check tracked Python source files for high-severity issues.
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -73,14 +73,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Audit integration code with Bandit
+      - name: Audit Python code with Bandit
         shell: bash
         run: |
           set -euo pipefail
           umask 077
           scan_dir=$(mktemp -d "$RUNNER_TEMP/python-scan.XXXXXX")
           trap 'rm -rf -- "$scan_dir"' EXIT
-          git ls-files -z -- ':(glob)custom_components/**/*.py' > "$scan_dir/paths"
+          git ls-files -z -- ':(glob)**/*.py' ':!:(glob)tests/**' ':!:(glob)**/tests/**' ':!:(glob)**/test_*.py' ':!:(glob)**/*_test.py' > "$scan_dir/paths"
           files=()
           while IFS= read -r -d '' path; do
             if [[ -f "$path" && ! -L "$path" ]]; then
@@ -88,8 +88,8 @@ jobs:
             fi
           done < "$scan_dir/paths"
           if (( ${#files[@]} == 0 )); then
-            echo '::error::No integration source files were found. No clean result is available.'
-            exit 1
+            printf '### Python security\n\nNo tracked Python source files found; Bandit scan skipped.\n' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           cd "$scan_dir"
           python3 -m venv "$scan_dir/venv"

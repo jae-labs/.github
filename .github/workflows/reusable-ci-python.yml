@@ -30,7 +30,7 @@ on:
       bandit:
         description: Run Python Bandit checks in security gate.
         type: boolean
-        default: false
+        default: true
       dependency-review:
         description: Run dependency review on pull requests.
         type: boolean
