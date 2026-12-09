@@ -6,7 +6,7 @@ on:
       bandit:
         description: Run Python Bandit checks.
         type: boolean
-        default: false
+        default: true
       include-local-actions:
         description: Audit local action metadata.
         type: boolean
