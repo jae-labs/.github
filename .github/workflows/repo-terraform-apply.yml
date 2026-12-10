@@ -19,6 +19,8 @@ on:
         required: false
       PG_CONN_STR:
         required: false
+      PULUMI_ACCESS_TOKEN:
+        required: false
       PROVIDER_TOKEN:
         required: false
       GH_TOKEN:
@@ -115,6 +117,7 @@ jobs:
         run: terraform init -lock-timeout=5m
         env:
           PG_CONN_STR: ${{ secrets.PG_CONN_STR }}
+          TF_TOKEN_tf_pulumi_com: ${{ secrets.PULUMI_ACCESS_TOKEN }}
 
       - name: Terraform plan/apply
         run: |
@@ -264,6 +267,7 @@ jobs:
             | { grep -E "${FILTER}" || true; }
         env:
           PG_CONN_STR: ${{ secrets.PG_CONN_STR }}
+          TF_TOKEN_tf_pulumi_com: ${{ secrets.PULUMI_ACCESS_TOKEN }}
           TF_MODULE_PATH: ${{ inputs.module-path }}
           TF_PUSH_BEFORE: ${{ github.event.before }}
           PROVIDER_TOKEN_NAME: ${{ inputs.provider-token-name }}
