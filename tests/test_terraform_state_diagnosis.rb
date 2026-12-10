@@ -16,6 +16,10 @@ cases = [
   ['Error selecting workspace: canary', 1, 'workspace_selection'],
   ['Error loading the state: permission denied canary', 2, 'database_access'],
   ['No state file was found! canary', 3, 'state_not_found'],
+  ['Required plugins are not installed canary', 1, 'provider_plugins'],
+  ['Error: Invalid token canary', 1, 'backend_auth'],
+  ['Unsupported Terraform version canary', 1, 'terraform_version'],
+  ['Error: Something else canary', 1, 'other_error'],
   ['unexpected canary', 4, 'unclassified'],
   ['', 5, 'unclassified'],
   ['unused canary', 0, nil]

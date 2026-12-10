@@ -248,6 +248,18 @@ jobs:
               echo workspace_selection
             elif grep -Eiq 'failed to load state|error loading (the )?state|failed to read state' "$log"; then
               echo state_read
+            elif grep -Eiq 'required plugins are not installed|inconsistent dependency lock|missing required provider|provider plugins|failed to instantiate provider' "$log"; then
+              echo provider_plugins
+            elif grep -Eiq 'unauthorized|forbidden|invalid token|invalid credentials|authentication required|not authorized|access denied' "$log"; then
+              echo backend_auth
+            elif grep -Eiq 'unsupported terraform|terraform version|newer version|version mismatch' "$log"; then
+              echo terraform_version
+            elif grep -Eiq 'remote operations|remote execution|operation not supported|not supported by (the )?remote' "$log"; then
+              echo remote_operation
+            elif grep -Eiq 'http [45][0-9][0-9]|status code: [45][0-9][0-9]|unexpected response|failed to (retrieve|get|download)' "$log"; then
+              echo backend_request
+            elif grep -Eiq 'error:|failed|fatal' "$log"; then
+              echo other_error
             else
               echo unclassified
             fi
