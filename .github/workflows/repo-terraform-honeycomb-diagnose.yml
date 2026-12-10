@@ -268,6 +268,17 @@ jobs:
           terraform -chdir=honeycomb state list -no-color > "$scratch/state.txt" 2> "$scratch/state.log" || state_status=$?
           if [[ "$state_status" != 0 ]]; then
             category=$(classify_state_list_failure "$scratch/state.log")
+            if [[ "$category" == provider_plugins ]]; then
+              if grep -Eiq 'there is no package for' "$scratch/state.log"; then echo 'Provider failure detail: package_missing'; fi
+              if grep -Eiq 'checksum|does not match|doesn.t match' "$scratch/state.log"; then echo 'Provider failure detail: checksum'; fi
+              if grep -Eiq 'inconsistent dependency lock' "$scratch/state.log"; then echo 'Provider failure detail: lock_inconsistent'; fi
+              if [[ -d honeycomb/.terraform/providers ]]; then
+                count=$(find honeycomb/.terraform/providers -name 'terraform-provider-*' -type f | wc -l)
+                printf 'Provider executable files found: %s\n' "$count"
+              else
+                echo 'Provider directory missing'
+              fi
+            fi
             printf '::error::Terraform state inventory failed (%s, exit %s); raw output withheld.\n' "$category" "$state_status"
             exit 1
           fi

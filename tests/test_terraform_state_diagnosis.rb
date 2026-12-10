@@ -40,7 +40,7 @@ Dir.mktmpdir do |scratch|
     env = { 'scratch' => scratch, 'SYNTHETIC_STDERR' => diagnostic, 'SYNTHETIC_STATUS' => code.to_s }
     out, err, status = Open3.capture3(env, 'bash', '-c', fake + block)
     expected = if category
-                 "::error::Terraform state inventory failed (#{category}, exit #{code}); raw output withheld.\n"
+                 "#{category == 'provider_plugins' ? "Provider directory missing\n" : ''}::error::Terraform state inventory failed (#{category}, exit #{code}); raw output withheld.\n"
                else
                  ''
                end
