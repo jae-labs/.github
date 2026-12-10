@@ -89,44 +89,47 @@ jobs:
               except (OSError, ValueError, subprocess.TimeoutExpired):
                   return {"status": "client_failed"}
 
-          from urllib.parse import urlsplit
-          dsn = os.environ.get("PG_CONN_STR", "")
-          try:
-              if dsn.startswith(("postgres://", "postgresql://")):
-                  pool_hint = urlsplit(dsn).port == 6543
-              else:
-                  import re
-                  pool_hint = re.search(r"(?:^|\s)port\s*=\s*'?6543'?(?=\s|$)", dsn) is not None
-          except ValueError:
-              pool_hint = None
-          print(json.dumps({"backend_route": {"transaction_pooler_port_hint": pool_hint}}))
+          if os.environ.get("TF_TOKEN_TF_PULUMI_COM"):
+              print(json.dumps({"backend_route": {"type": "pulumi"}}))
+          else:
+              from urllib.parse import urlsplit
+              dsn = os.environ.get("PG_CONN_STR", "")
+              try:
+                  if dsn.startswith(("postgres://", "postgresql://")):
+                      pool_hint = urlsplit(dsn).port == 6543
+                  else:
+                      import re
+                      pool_hint = re.search(r"(?:^|\s)port\s*=\s*'?6543'?(?=\s|$)", dsn) is not None
+              except ValueError:
+                  pool_hint = None
+              print(json.dumps({"backend_route": {"transaction_pooler_port_hint": pool_hint}}))
 
-          backend = pg("""
-            SELECT json_build_object(
-              'replica', pg_is_in_recovery(),
-              'default_read_only', current_setting('default_transaction_read_only') = 'on',
-              'can_select', has_table_privilege(to_regclass('honeycomb.states'), 'SELECT'),
-              'can_insert', has_table_privilege(to_regclass('honeycomb.states'), 'INSERT'),
-              'can_update', has_table_privilege(to_regclass('honeycomb.states'), 'UPDATE'),
-              'can_delete', has_table_privilege(to_regclass('honeycomb.states'), 'DELETE')
-            )
-          """)
-          print(json.dumps({"backend_checks": backend}, sort_keys=True))
-          if backend.get("can_select") is True:
-              counts = pg("""
+              backend = pg("""
                 SELECT json_build_object(
-                  'state_rows', (SELECT count(*) FROM honeycomb.states WHERE name = 'default'),
-                  'dataset', count(*) FILTER (WHERE r->>'type' = 'honeycombio_dataset'),
-                  'slis', count(*) FILTER (WHERE r->>'type' = 'honeycombio_derived_column'),
-                  'slos', count(*) FILTER (WHERE r->>'type' = 'honeycombio_slo')
+                  'replica', pg_is_in_recovery(),
+                  'default_read_only', current_setting('default_transaction_read_only') = 'on',
+                  'can_select', has_table_privilege(to_regclass('honeycomb.states'), 'SELECT'),
+                  'can_insert', has_table_privilege(to_regclass('honeycomb.states'), 'INSERT'),
+                  'can_update', has_table_privilege(to_regclass('honeycomb.states'), 'UPDATE'),
+                  'can_delete', has_table_privilege(to_regclass('honeycomb.states'), 'DELETE')
                 )
-                FROM honeycomb.states s
-                CROSS JOIN LATERAL jsonb_array_elements(s.data::jsonb->'resources') r
-                CROSS JOIN LATERAL jsonb_array_elements(r->'instances') i
-                WHERE s.name = 'default' AND r->>'name' = 'ci_feedback_preview'
-                  AND r->>'mode' = 'managed' AND NOT (r ? 'module') AND NOT (i ? 'deposed')
               """)
-              print(json.dumps({"state_counts": counts}, sort_keys=True))
+              print(json.dumps({"backend_checks": backend}, sort_keys=True))
+              if backend.get("can_select") is True:
+                  counts = pg("""
+                    SELECT json_build_object(
+                      'state_rows', (SELECT count(*) FROM honeycomb.states WHERE name = 'default'),
+                      'dataset', count(*) FILTER (WHERE r->>'type' = 'honeycombio_dataset'),
+                      'slis', count(*) FILTER (WHERE r->>'type' = 'honeycombio_derived_column'),
+                      'slos', count(*) FILTER (WHERE r->>'type' = 'honeycombio_slo')
+                    )
+                    FROM honeycomb.states s
+                    CROSS JOIN LATERAL jsonb_array_elements(s.data::jsonb->'resources') r
+                    CROSS JOIN LATERAL jsonb_array_elements(r->'instances') i
+                    WHERE s.name = 'default' AND r->>'name' = 'ci_feedback_preview'
+                      AND r->>'mode' = 'managed' AND NOT (r ? 'module') AND NOT (i ? 'deposed')
+                  """)
+                  print(json.dumps({"state_counts": counts}, sort_keys=True))
 
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, *args, **kwargs):
