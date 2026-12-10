@@ -7,6 +7,8 @@ on:
         required: false
       PG_CONN_STR:
         required: false
+      PULUMI_ACCESS_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -44,6 +46,7 @@ jobs:
       - name: Compare backend access and remote preview counts
         env:
           PG_CONN_STR: ${{ secrets.PG_CONN_STR }}
+          TF_TOKEN_tf_pulumi_com: ${{ secrets.PULUMI_ACCESS_TOKEN }}
           HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
         shell: bash
         run: |
@@ -206,6 +209,7 @@ jobs:
         shell: bash
         env:
           PG_CONN_STR: ${{ secrets.PG_CONN_STR }}
+          TF_TOKEN_tf_pulumi_com: ${{ secrets.PULUMI_ACCESS_TOKEN }}
           HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
           PG_SKIP_SCHEMA_CREATION: 'true'
           PG_SKIP_TABLE_CREATION: 'true'

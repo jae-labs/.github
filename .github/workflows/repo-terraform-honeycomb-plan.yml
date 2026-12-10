@@ -16,6 +16,8 @@ on:
         required: false
       PG_CONN_STR:
         required: false
+      PULUMI_ACCESS_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -82,6 +84,7 @@ jobs:
         shell: bash
         env:
           PG_CONN_STR: ${{ secrets.PG_CONN_STR }}
+          TF_TOKEN_tf_pulumi_com: ${{ secrets.PULUMI_ACCESS_TOKEN }}
           HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
           PG_SKIP_SCHEMA_CREATION: 'true'
           PG_SKIP_TABLE_CREATION: 'true'
@@ -90,7 +93,7 @@ jobs:
           TF_INPUT: '0'
         run: |
           set -euo pipefail
-          [[ -n "$PG_CONN_STR" && -n "$HONEYCOMB_API_KEY" ]]
+          [[ ( -n "$PG_CONN_STR" || -n "$TF_TOKEN_tf_pulumi_com" ) && -n "$HONEYCOMB_API_KEY" ]]
           umask 077
           scratch=$(mktemp -d)
           trap 'rm -rf -- "$scratch"' EXIT
