@@ -117,7 +117,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: jae-labs/.github/.github/actions/codeql-delta@f5d1204365b9dbd6932e6a1943ac69ee91e8cf23
+      - uses: jae-labs/.github/.github/actions/codeql-delta@3332bb9816321e8f10885a02599d1b785000f49d
         with:
           language: ${{ matrix.language }}
 
