@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -184,9 +185,17 @@ class TunnelTests(unittest.TestCase):
             with patch.object(links.socket, "getaddrinfo", return_value=results):
                 with self.assertRaisesRegex(OSError, error):
                     links.resolve_public("docs.python.org")
-        expected = [address("8.8.8.8")]
-        with patch.object(links.socket, "getaddrinfo", return_value=expected):
+        expected = [address("192.0.2.10")]
+        public = SimpleNamespace(is_global=True, is_multicast=False, is_reserved=False,
+                                 is_loopback=False, is_link_local=False)
+        # Documentation addresses cannot be classified as real public servers.
+        # Stub the classifier, not the resolver's decision about its result.
+        with (
+            patch.object(links.socket, "getaddrinfo", return_value=expected),
+            patch.object(links.ipaddress, "ip_address", return_value=public) as classify,
+        ):
             self.assertEqual(links.resolve_public("docs.python.org"), expected)
+        classify.assert_called_once_with("192.0.2.10")
 
     def test_incomplete_or_unrecognized_handshake_does_not_connect(self):
         requests = (
@@ -212,7 +221,7 @@ class TunnelTests(unittest.TestCase):
         upstream = Mock()
         upstream.recv.return_value = b"response"
         with (
-            patch.object(links, "resolve_public", return_value=[address("8.8.8.8"), address("8.8.4.4")]),
+            patch.object(links, "resolve_public", return_value=[address("192.0.2.10"), address("192.0.2.11")]),
             patch.object(links.socket, "socket", side_effect=[contextlib.nullcontext(rejected), contextlib.nullcontext(upstream)]),
             patch.object(links.select, "select", side_effect=[
                 ([handler.connection, upstream], [], []), ([handler.connection], [], []),
@@ -220,8 +229,8 @@ class TunnelTests(unittest.TestCase):
         ):
             handler.handle()
         self.assertEqual(handler.wfile.getvalue(), b"HTTP/1.1 200 Connection Established\r\n\r\n")
-        rejected.connect.assert_called_once_with(("8.8.8.8", 443))
-        upstream.connect.assert_called_once_with(("8.8.4.4", 443))
+        rejected.connect.assert_called_once_with(("192.0.2.10", 443))
+        upstream.connect.assert_called_once_with(("192.0.2.11", 443))
         upstream.sendall.assert_called_once_with(b"request")
         handler.connection.sendall.assert_called_once_with(b"response")
 
@@ -229,7 +238,7 @@ class TunnelTests(unittest.TestCase):
         handler = self.handler(self.request)
         upstream = Mock()
         with (
-            patch.object(links, "resolve_public", return_value=[address("8.8.8.8")]),
+            patch.object(links, "resolve_public", return_value=[address("192.0.2.10")]),
             patch.object(links.socket, "socket", return_value=contextlib.nullcontext(upstream)),
             patch.object(links.select, "select", return_value=([], [], [])),
         ):
