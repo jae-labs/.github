@@ -322,12 +322,7 @@ jobs:
               else:
                   lines.append("No infrastructure changes planned.")
 
-              lines.extend([
-                  "",
-                  "_Sanitized summary: resource addresses and actions only; raw attribute diffs and values are withheld._",
-                  "",
-              ])
-              return "\n".join(lines), counts
+              return "\n".join(lines) + "\n", counts
 
 
           def main():
