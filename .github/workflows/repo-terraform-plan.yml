@@ -1,0 +1,353 @@
+name: Terraform plan
+
+on:
+  workflow_call:
+    inputs:
+      modules:
+        description: JSON array of allowed Terraform root module directories.
+        type: string
+        default: '["github", "cloudflare", "doppler", "oci", "tailscale", "sentry", "honeycomb"]'
+    secrets:
+      TF_TOKEN_TF_PULUMI_COM:
+        required: false
+      PULUMI_ACCESS_TOKEN:
+        required: false
+      GH_TOKEN:
+        required: false
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      DOPPLER_TOKEN:
+        required: false
+      SENTRY_AUTH_TOKEN:
+        required: false
+      TAILSCALE_API_KEY:
+        required: false
+      HONEYCOMB_API_KEY:
+        required: false
+      OCI_PRIVATE_KEY:
+        required: false
+      OCI_FINGERPRINT:
+        required: false
+      OCI_REGION:
+        required: false
+      OCI_TENANCY_OCID:
+        required: false
+      OCI_USER_OCID:
+        required: false
+      TF_VAR_OCI_AVAILABILITY_DOMAIN:
+        required: false
+      TF_VAR_OCI_COMPARTMENT_OCID:
+        required: false
+      TF_VAR_OCI_SSH_AUTHORIZED_KEYS:
+        required: false
+      TF_VAR_SSH_INGRESS_CIDR:
+        required: false
+      TF_VAR_TAILSCALE_AUTH_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changed Terraform modules
+    if: >-
+      github.repository == 'jae-labs/terraform' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.actor == 'luiz1361' &&
+      github.triggering_actor == 'luiz1361'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      modules: ${{ steps.detect.outputs.modules }}
+      run_plan: ${{ steps.detect.outputs.run_plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changed modules
+        id: detect
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          ALL_MODULES: ${{ inputs.modules }}
+        run: |
+          set -euo pipefail
+          python3 - "$BASE_SHA" "$ALL_MODULES" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, re, subprocess, sys
+
+          base_sha, raw_mods = sys.argv[1], sys.argv[2]
+          allowed = {"github", "cloudflare", "doppler", "oci", "tailscale", "sentry", "honeycomb"}
+          all_mods = [m for m in json.loads(raw_mods) if m in allowed]
+          if not re.fullmatch(r"[0-9a-f]{40}", base_sha):
+              print("modules=[]")
+              print("run_plan=false")
+              sys.exit(0)
+
+          files = [f for f in subprocess.check_output(
+              ["git", "diff", "--name-only", f"{base_sha}...HEAD"], text=True
+          ).splitlines() if f]
+
+          changed = [m for m in all_mods if any(f == m or f.startswith(f"{m}/") for f in files)]
+          print(f"modules={json.dumps(changed)}")
+          print(f"run_plan={'true' if changed else 'false'}")
+          PY
+
+  plan:
+    name: Terraform Plan (${{ matrix.module }})
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.run_plan == 'true' &&
+      github.repository == 'jae-labs/terraform' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.actor == 'luiz1361' &&
+      github.triggering_actor == 'luiz1361'
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.changes.outputs.modules) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: terraform-plan-${{ github.event.pull_request.number }}-${{ matrix.module }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Read pinned Terraform version
+        id: terraform-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(cat .terraform-version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+        with:
+          terraform_version: ${{ steps.terraform-version.outputs.version }}
+          terraform_wrapper: false
+
+      - name: Run Terraform plan and publish sanitized summary
+        shell: bash
+        env:
+          TF_MODULE_PATH: ${{ matrix.module }}
+          TF_IN_AUTOMATION: 'true'
+          TF_INPUT: '0'
+          TF_TOKEN_TF_PULUMI_COM: ${{ secrets.TF_TOKEN_TF_PULUMI_COM || secrets.PULUMI_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          TAILSCALE_API_KEY: ${{ secrets.TAILSCALE_API_KEY }}
+          HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          TF_VAR_OCI_AVAILABILITY_DOMAIN: ${{ secrets.TF_VAR_OCI_AVAILABILITY_DOMAIN }}
+          TF_VAR_OCI_COMPARTMENT_OCID: ${{ secrets.TF_VAR_OCI_COMPARTMENT_OCID }}
+          TF_VAR_OCI_SSH_AUTHORIZED_KEYS: ${{ secrets.TF_VAR_OCI_SSH_AUTHORIZED_KEYS }}
+          TF_VAR_SSH_INGRESS_CIDR: ${{ secrets.TF_VAR_SSH_INGRESS_CIDR }}
+          TF_VAR_TAILSCALE_AUTH_KEY: ${{ secrets.TF_VAR_TAILSCALE_AUTH_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch=$(mktemp -d "$RUNNER_TEMP/tf-plan.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+
+          case "$TF_MODULE_PATH" in
+            github)
+              export GITHUB_TOKEN="$GH_TOKEN"
+              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
+              unset OCI_PRIVATE_KEY OCI_FINGERPRINT OCI_REGION OCI_TENANCY_OCID OCI_USER_OCID
+              unset TF_VAR_OCI_AVAILABILITY_DOMAIN TF_VAR_OCI_COMPARTMENT_OCID TF_VAR_OCI_SSH_AUTHORIZED_KEYS TF_VAR_SSH_INGRESS_CIDR TF_VAR_TAILSCALE_AUTH_KEY
+              ;;
+            cloudflare)
+              unset GH_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
+              unset OCI_PRIVATE_KEY OCI_FINGERPRINT OCI_REGION OCI_TENANCY_OCID OCI_USER_OCID
+              unset TF_VAR_OCI_AVAILABILITY_DOMAIN TF_VAR_OCI_COMPARTMENT_OCID TF_VAR_OCI_SSH_AUTHORIZED_KEYS TF_VAR_SSH_INGRESS_CIDR TF_VAR_TAILSCALE_AUTH_KEY
+              ;;
+            doppler)
+              unset GH_TOKEN CLOUDFLARE_API_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
+              unset OCI_PRIVATE_KEY OCI_FINGERPRINT OCI_REGION OCI_TENANCY_OCID OCI_USER_OCID
+              unset TF_VAR_OCI_AVAILABILITY_DOMAIN TF_VAR_OCI_COMPARTMENT_OCID TF_VAR_OCI_SSH_AUTHORIZED_KEYS TF_VAR_SSH_INGRESS_CIDR TF_VAR_TAILSCALE_AUTH_KEY
+              ;;
+            sentry)
+              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
+              unset OCI_PRIVATE_KEY OCI_FINGERPRINT OCI_REGION OCI_TENANCY_OCID OCI_USER_OCID
+              unset TF_VAR_OCI_AVAILABILITY_DOMAIN TF_VAR_OCI_COMPARTMENT_OCID TF_VAR_OCI_SSH_AUTHORIZED_KEYS TF_VAR_SSH_INGRESS_CIDR TF_VAR_TAILSCALE_AUTH_KEY
+              ;;
+            tailscale)
+              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN HONEYCOMB_API_KEY
+              unset OCI_PRIVATE_KEY OCI_FINGERPRINT OCI_REGION OCI_TENANCY_OCID OCI_USER_OCID
+              unset TF_VAR_OCI_AVAILABILITY_DOMAIN TF_VAR_OCI_COMPARTMENT_OCID TF_VAR_OCI_SSH_AUTHORIZED_KEYS TF_VAR_SSH_INGRESS_CIDR TF_VAR_TAILSCALE_AUTH_KEY
+              ;;
+            honeycomb)
+              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY
+              unset OCI_PRIVATE_KEY OCI_FINGERPRINT OCI_REGION OCI_TENANCY_OCID OCI_USER_OCID
+              unset TF_VAR_OCI_AVAILABILITY_DOMAIN TF_VAR_OCI_COMPARTMENT_OCID TF_VAR_OCI_SSH_AUTHORIZED_KEYS TF_VAR_SSH_INGRESS_CIDR TF_VAR_TAILSCALE_AUTH_KEY
+              ;;
+            oci)
+              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
+              printf '%s' "$OCI_PRIVATE_KEY" > "$scratch/oci-api-key.pem"
+              chmod 600 "$scratch/oci-api-key.pem"
+              unset OCI_PRIVATE_KEY
+              export OCI_PRIVATE_KEY_PATH="$scratch/oci-api-key.pem"
+              ;;
+            *)
+              echo '::error::Unsupported Terraform module.'
+              exit 1
+              ;;
+          esac
+
+          if ! terraform -chdir="$TF_MODULE_PATH" init -lockfile=readonly -lock-timeout=5m > "$scratch/init.log" 2>&1; then
+            echo "::error::Terraform init failed for ${TF_MODULE_PATH}. Raw diagnostics withheld."
+            exit 1
+          fi
+
+          status=0
+          terraform -chdir="$TF_MODULE_PATH" plan -lock=false -detailed-exitcode -input=false -no-color \
+            -out="$scratch/plan" > "$scratch/plan.log" 2>&1 || status=$?
+          if [[ "$status" != 0 && "$status" != 2 ]]; then
+            kind=unclassified
+            if grep -Eiq 'status( code)?:?[[:space:]]*(401|403)|unauthorized|forbidden|permission denied' "$scratch/plan.log"; then
+              kind=authorization
+            elif grep -Eiq 'not found|status( code)?:?[[:space:]]*404' "$scratch/plan.log"; then
+              kind=not_found
+            elif grep -Eiq 'rate limit|status( code)?:?[[:space:]]*429' "$scratch/plan.log"; then
+              kind=rate_limit
+            elif grep -Eiq 'invalid|syntax error|unsupported argument|missing required argument' "$scratch/plan.log"; then
+              kind=configuration
+            fi
+            echo "::error::Terraform plan failed for ${TF_MODULE_PATH} (${kind}). Raw diagnostics withheld."
+            exit 1
+          fi
+
+          if ! terraform -chdir="$TF_MODULE_PATH" show -json "$scratch/plan" > "$scratch/plan.json" 2> "$scratch/show.log"; then
+            echo "::error::Could not export Terraform plan JSON for ${TF_MODULE_PATH}. Raw diagnostics withheld."
+            exit 1
+          fi
+
+          cat <<'PYTHON' > "$scratch/summarize.py"
+          from collections import Counter
+          import json
+          from pathlib import Path
+          import sys
+
+
+          ACTION_LABELS = {
+              ("create",): ("create", "+ create"),
+              ("update",): ("update", "~ update"),
+              ("delete",): ("delete", "- destroy"),
+              ("create", "delete"): ("replace", "-/+ replace"),
+              ("delete", "create"): ("replace", "-/+ replace"),
+          }
+
+
+          def classify_actions(actions):
+              if not isinstance(actions, list):
+                  return ("other", "other")
+              key = tuple(actions)
+              if key == ("no-op",):
+                  return ("no-op", "no-op")
+              return ACTION_LABELS.get(key, ("other", "/".join(str(a) for a in actions) or "other"))
+
+
+          def summarize_plan(module, plan):
+              if (
+                  str(plan.get("format_version", "")).split(".", 1)[0] != "1"
+                  or plan.get("errored") is True
+                  or plan.get("complete") is not True
+              ):
+                  raise ValueError("incomplete or unsupported plan")
+
+              counts = Counter(create=0, update=0, replace=0, delete=0, other=0, drift=0)
+              rows = []
+
+              for entry in plan.get("resource_changes", []):
+                  if entry.get("mode") != "managed":
+                      continue
+                  address = entry.get("address")
+                  if not isinstance(address, str) or not address:
+                      raise ValueError("missing resource address")
+                  change = entry.get("change", {})
+                  bucket, label = classify_actions(change.get("actions"))
+                  if bucket == "no-op":
+                      continue
+                  counts[bucket] += 1
+                  rows.append((label, address))
+
+              for entry in plan.get("resource_drift", []):
+                  if entry.get("mode") != "managed":
+                      continue
+                  bucket, _ = classify_actions(entry.get("change", {}).get("actions"))
+                  if bucket != "no-op":
+                      counts["drift"] += 1
+
+              rows.sort(key=lambda item: (item[1], item[0]))
+
+              headline = (
+                  f"Terraform Plan (`{module}`): "
+                  f"**{counts['create']}** to add, "
+                  f"**{counts['update']}** to change, "
+                  f"**{counts['replace']}** to replace, "
+                  f"**{counts['delete']}** to destroy"
+              )
+              if counts["drift"] > 0:
+                  headline += f" ({counts['drift']} drifted outside Terraform)"
+
+              lines = [f"## Terraform Plan — `{module}`", "", headline, ""]
+              if counts["delete"] > 0 or counts["replace"] > 0:
+                  lines.extend([
+                      "> [!WARNING]",
+                      f"> Destructive changes planned: **{counts['delete']}** destroy, **{counts['replace']}** replace.",
+                      "",
+                  ])
+
+              if rows:
+                  lines.extend(["| Action | Resource |", "| --- | --- |"])
+                  for label, address in rows:
+                      safe_address = address.replace("|", "\\|").replace("`", "")
+                      lines.append(f"| `{label}` | `{safe_address}` |")
+              else:
+                  lines.append("No infrastructure changes planned.")
+
+              lines.extend([
+                  "",
+                  "_Sanitized summary: resource addresses and actions only; raw attribute diffs and values are withheld._",
+                  "",
+              ])
+              return "\n".join(lines), counts
+
+
+          def main():
+              module = sys.argv[1]
+              plan_path = Path(sys.argv[2])
+              summary_path = Path(sys.argv[3])
+              plan = json.loads(plan_path.read_text(encoding="utf-8"))
+              markdown, counts = summarize_plan(module, plan)
+              with summary_path.open("a", encoding="utf-8") as handle:
+                  handle.write(markdown)
+              print(
+                  f"Terraform Plan ({module}): "
+                  f"{counts['create']} to add, {counts['update']} to change, "
+                  f"{counts['replace']} to replace, {counts['delete']} to destroy "
+                  f"(drift: {counts['drift']})"
+              )
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          PYTHON
+          python3 -I "$scratch/summarize.py" "$TF_MODULE_PATH" "$scratch/plan.json" "$GITHUB_STEP_SUMMARY"
