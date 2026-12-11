@@ -32,7 +32,6 @@ jobs:
     name: Plan reviewed Honeycomb config (no apply)
     if: github.repository == 'jae-labs/terraform' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'luiz1361' && github.triggering_actor == 'luiz1361'
     runs-on: ubuntu-24.04
-    environment: production
     timeout-minutes: 10
     env:
       REVIEW_PR: ${{ inputs.pull_request }}
