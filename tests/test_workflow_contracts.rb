@@ -32,6 +32,28 @@ def verify_gate(workflow, filename, expected_name)
   abort "#{filename}: gate expected/actual keys mismatch needs" unless exp_keys == needs.sort && act_keys == needs.sort
 end
 
+def verify_browser_workflow
+  name = 'reusable-ci-browser.yml'
+  workflow = load_workflow(name)
+  abort "#{name}: permissions must be read-only" unless workflow.fetch('permissions') == { 'contents' => 'read' }
+  jobs = workflow.fetch('jobs')
+  abort "#{name}: expected one dedicated job" unless jobs.keys == ['browser-tests']
+  job = jobs.fetch('browser-tests')
+  abort "#{name}: browser tests must not be skipped" if job.key?('if') || job.key?('continue-on-error')
+  steps = job.fetch('steps')
+  expected = [
+    './node_modules/.bin/playwright install --with-deps chromium',
+    '"$PACKAGE_MANAGER" run test:browser'
+  ]
+  required = steps.last(2)
+  unless required.map { |step| step.fetch('run') } == expected &&
+      required.none? { |step| step.key?('if') || step.key?('continue-on-error') }
+    abort "#{name}: must install locked Chromium and run test:browser unconditionally"
+  end
+end
+
+verify_browser_workflow
+
 security = load_workflow('reusable-ci-security.yml')
 verify_gate(security, 'reusable-ci-security.yml', 'Security Gate')
 
@@ -39,7 +61,7 @@ profiles = Dir.glob(File.join(WORKFLOWS_DIR, 'reusable-ci-*.yml')).map { |p| Fil
 abort 'Expected reusable-ci-*.yml profiles' if profiles.size < 2
 
 profiles.each do |name|
-  next if name == 'reusable-ci-security.yml'
+  next if %w[reusable-ci-security.yml reusable-ci-browser.yml].include?(name)
 
   wf = load_workflow(name)
   verify_gate(wf, name, 'CI Gate')
