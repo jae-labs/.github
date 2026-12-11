@@ -70,6 +70,8 @@ Managed in `jae-labs/terraform/honeycomb/` (2 boards, 2 SLOs). Do not rename or 
 
 ## Local Validation Commands
 
+Keep tests aligned with behavior changes. Add tests for new behavior, update tests when behavior changes, and remove tests for deleted behavior while keeping coverage for behavior that remains. Use synthetic fixtures, assert observable outcomes, and run the relevant tests before submitting changes.
+
 ```bash
 actionlint -ignore '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
 ruby tests/test_workflow_contracts.rb
