@@ -141,112 +141,6 @@ jobs:
           else
             unset PROVIDER_TOKEN GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
           fi
-          if [[ "$TF_MODULE_PATH" == 'honeycomb' ]]; then
-            if ! git cat-file -e "$TF_PUSH_BEFORE^{commit}" 2>/dev/null ||
-               ! git merge-base --is-ancestor "$TF_PUSH_BEFORE" "$GITHUB_SHA"; then
-              echo "::error::Cannot verify the previous Honeycomb commit as an ancestor; refusing to run an unguarded apply."
-              exit 1
-            fi
-            preview_sample_datasets=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
-              ci_feedback_preview.tf)
-            if [[ -n "$preview_sample_datasets" ]] &&
-               grep -Fxq '# Reviewed sample exclusion final: accept write timestamps on the two known datasets.' ci_feedback_preview.tf &&
-               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
-                 grep -Fxq '# Reviewed sample exclusion final: accept write timestamps on the two known datasets.'; then
-              bash ../scripts/guarded-honeycomb-rollout.sh exclude-preview-sample
-              exit 0
-            fi
-            preview_sample_inspection=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
-              ci_feedback_preview.tf)
-            if [[ -n "$preview_sample_inspection" ]] &&
-               grep -Fxq '# Reviewed read-only guard diagnosis: classify refreshes without applying.' ci_feedback_preview.tf &&
-               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
-                 grep -Fxq '# Reviewed read-only guard diagnosis: classify refreshes without applying.'; then
-              bash ../scripts/guarded-honeycomb-rollout.sh diagnose-preview-sample
-              exit 0
-            fi
-            preview_sample_metadata=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
-              ci_feedback_preview.tf)
-            if [[ -n "$preview_sample_metadata" ]] &&
-               grep -Fxq '# Reviewed sample exclusion retry: permit only verified provider metadata.' ci_feedback_preview.tf &&
-               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
-                 grep -Fxq '# Reviewed sample exclusion retry: permit only verified provider metadata.'; then
-              bash ../scripts/guarded-honeycomb-rollout.sh exclude-preview-sample
-              exit 0
-            fi
-            preview_sample_exclusion=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
-              ci_feedback_preview.tf)
-            if [[ -n "$preview_sample_exclusion" ]] &&
-               grep -Fxq '# Reviewed sample exclusion: keep validation events out of preview SLIs.' ci_feedback_preview.tf &&
-               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
-                 grep -Fxq '# Reviewed sample exclusion: keep validation events out of preview SLIs.'; then
-              bash ../scripts/guarded-honeycomb-rollout.sh exclude-preview-sample
-              exit 0
-            fi
-            preview_schema=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
-              ci_feedback_preview.tf)
-            if [[ -n "$preview_schema" ]] &&
-               grep -Fxq '# Approved schema retry: declare only the six preview source columns.' ci_feedback_preview.tf &&
-               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
-                 grep -Fxq '# Approved schema retry: declare only the six preview source columns.'; then
-              bash ../scripts/guarded-honeycomb-rollout.sh resume-preview-schema
-              exit 0
-            fi
-            preview_diagnostic=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
-              ci_feedback_preview.tf)
-            if [[ -n "$preview_diagnostic" ]] &&
-               grep -Fxq '# Approved diagnostic retry: identify the remaining Honeycomb apply failure.' ci_feedback_preview.tf &&
-               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
-                 grep -Fxq '# Approved diagnostic retry: identify the remaining Honeycomb apply failure.'; then
-              bash ../scripts/guarded-honeycomb-rollout.sh resume-preview
-              exit 0
-            fi
-            preview_resume=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
-              ci_feedback_preview.tf)
-            if [[ -n "$preview_resume" ]] &&
-               grep -Fxq '# Approved resume: reconcile only missing preview resources.' ci_feedback_preview.tf &&
-               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
-                 grep -Fxq '# Approved resume: reconcile only missing preview resources.'; then
-              bash ../scripts/guarded-honeycomb-rollout.sh resume-preview
-              exit 0
-            fi
-            preview_retry=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
-              ci_feedback_preview.tf)
-            if [[ -n "$preview_retry" ]] &&
-               grep -Fxq '# Approved retry: at most one refresh-only update with unchanged identity.' ci_feedback_preview.tf &&
-               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_feedback_preview.tf" |
-                 grep -Fxq '# Approved retry: at most one refresh-only update with unchanged identity.'; then
-              bash ../scripts/guarded-honeycomb-rollout.sh 5 --preview --preview-retry
-              exit 0
-            fi
-            preview_added=$(git diff --name-only --no-renames --diff-filter=A "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
-              ci_feedback_preview.tf)
-            if [[ -n "$preview_added" ]]; then
-              bash ../scripts/guarded-honeycomb-rollout.sh 5 --preview
-              exit 0
-            fi
-            added=$(git diff --name-only --no-renames --diff-filter=A "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
-              ci_diagnostics.tf ci_feedback.tf ci_diagnostics_rollout_retry.tf)
-            retry=$(git diff --name-only --no-renames --diff-filter=M "$TF_PUSH_BEFORE" "$GITHUB_SHA" -- \
-              ci_diagnostics_rollout_retry.tf)
-            if [[ -n "$retry" ]] &&
-               grep -Fxq '# Allow at most two refresh-only updates for this rollout.' ci_diagnostics_rollout_retry.tf &&
-               ! git show "$TF_PUSH_BEFORE:honeycomb/ci_diagnostics_rollout_retry.tf" |
-                 grep -Fxq '# Allow at most two refresh-only updates for this rollout.'; then
-              bash ../scripts/guarded-honeycomb-rollout.sh 7 --allow-update-drift
-              exit 0
-            fi
-            if [[ -n "$added" ]]; then
-              expected=0
-              if grep -Fxq 'honeycomb/ci_diagnostics.tf' <<< "$added" ||
-                 grep -Fxq 'honeycomb/ci_diagnostics_rollout_retry.tf' <<< "$added"; then
-                expected=7
-              fi
-              bash ../scripts/guarded-honeycomb-rollout.sh "$expected"
-              exit 0
-            fi
-          fi
-
           plan_file="$(mktemp "${TMPDIR:-/tmp}/terraform-plan.XXXXXX")"
           trap 'rm -f "${plan_file}"' EXIT
           FILTER='(#.*(will be|must be)|^Plan:|^Apply complete!|: (Creating|Modifying|Destroying|Reading)\.\.\.|: (Creation|Modifications|Destruction|Read) complete)|^[╷│╵]|^Error:'
@@ -259,7 +153,6 @@ jobs:
         env:
           TF_TOKEN_TF_PULUMI_COM: ${{ secrets.TF_TOKEN_TF_PULUMI_COM || secrets.PULUMI_ACCESS_TOKEN }}
           TF_MODULE_PATH: ${{ inputs.module-path }}
-          TF_PUSH_BEFORE: ${{ github.event.before }}
           PROVIDER_TOKEN_NAME: ${{ inputs.provider-token-name }}
           PROVIDER_TOKEN: ${{ secrets.PROVIDER_TOKEN }}
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
