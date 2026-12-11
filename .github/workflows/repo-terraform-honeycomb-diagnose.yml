@@ -5,8 +5,6 @@ on:
     secrets:
       HONEYCOMB_API_KEY:
         required: false
-      PG_CONN_STR:
-        required: false
       PULUMI_ACCESS_TOKEN:
         required: false
       TF_TOKEN_TF_PULUMI_COM:
@@ -47,7 +45,6 @@ jobs:
 
       - name: Compare backend access and remote preview counts
         env:
-          PG_CONN_STR: ${{ secrets.PG_CONN_STR }}
           TF_TOKEN_TF_PULUMI_COM: ${{ secrets.TF_TOKEN_TF_PULUMI_COM || secrets.PULUMI_ACCESS_TOKEN }}
           HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
         shell: bash
@@ -56,80 +53,10 @@ jobs:
           python3 - <<'PY'
           import json
           import os
-          import subprocess
           import urllib.error
           import urllib.request
 
-          def pg(query):
-              dsn = os.environ.get("PG_CONN_STR")
-              if not dsn:
-                  return {"status": "missing_configuration"}
-              env = dict(os.environ, PGCONNECT_TIMEOUT="10")
-              try:
-                  cp = subprocess.run(
-                      ["psql", "-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "--dbname", dsn,
-                       "-c", "BEGIN READ ONLY; SET LOCAL statement_timeout = '10s'; " + query + "; ROLLBACK;"],
-                      env=env, capture_output=True, text=True, timeout=20, check=False,
-                  )
-                  if cp.returncode != 0:
-                      err = cp.stderr.lower()
-                      if "permission denied" in err or "authentication failed" in err:
-                          return {"status": "authorization"}
-                      if "does not exist" in err:
-                          return {"status": "database_object_missing"}
-                      if "timeout" in err or "could not connect" in err:
-                          return {"status": "connection"}
-                      return {"status": "query_failed"}
-                  value = json.loads(cp.stdout)
-                  if not isinstance(value, dict) or any(
-                      type(x) not in (int, bool, type(None)) for x in value.values()
-                  ):
-                      return {"status": "unclassified"}
-                  return value
-              except (OSError, ValueError, subprocess.TimeoutExpired):
-                  return {"status": "client_failed"}
-
-          if os.environ.get("TF_TOKEN_TF_PULUMI_COM"):
-              print(json.dumps({"backend_route": {"type": "pulumi"}}))
-          else:
-              from urllib.parse import urlsplit
-              dsn = os.environ.get("PG_CONN_STR", "")
-              try:
-                  if dsn.startswith(("postgres://", "postgresql://")):
-                      pool_hint = urlsplit(dsn).port == 6543
-                  else:
-                      import re
-                      pool_hint = re.search(r"(?:^|\s)port\s*=\s*'?6543'?(?=\s|$)", dsn) is not None
-              except ValueError:
-                  pool_hint = None
-              print(json.dumps({"backend_route": {"transaction_pooler_port_hint": pool_hint}}))
-
-              backend = pg("""
-                SELECT json_build_object(
-                  'replica', pg_is_in_recovery(),
-                  'default_read_only', current_setting('default_transaction_read_only') = 'on',
-                  'can_select', has_table_privilege(to_regclass('honeycomb.states'), 'SELECT'),
-                  'can_insert', has_table_privilege(to_regclass('honeycomb.states'), 'INSERT'),
-                  'can_update', has_table_privilege(to_regclass('honeycomb.states'), 'UPDATE'),
-                  'can_delete', has_table_privilege(to_regclass('honeycomb.states'), 'DELETE')
-                )
-              """)
-              print(json.dumps({"backend_checks": backend}, sort_keys=True))
-              if backend.get("can_select") is True:
-                  counts = pg("""
-                    SELECT json_build_object(
-                      'state_rows', (SELECT count(*) FROM honeycomb.states WHERE name = 'default'),
-                      'dataset', count(*) FILTER (WHERE r->>'type' = 'honeycombio_dataset'),
-                      'slis', count(*) FILTER (WHERE r->>'type' = 'honeycombio_derived_column'),
-                      'slos', count(*) FILTER (WHERE r->>'type' = 'honeycombio_slo')
-                    )
-                    FROM honeycomb.states s
-                    CROSS JOIN LATERAL jsonb_array_elements(s.data::jsonb->'resources') r
-                    CROSS JOIN LATERAL jsonb_array_elements(r->'instances') i
-                    WHERE s.name = 'default' AND r->>'name' = 'ci_feedback_preview'
-                      AND r->>'mode' = 'managed' AND NOT (r ? 'module') AND NOT (i ? 'deposed')
-                  """)
-                  print(json.dumps({"state_counts": counts}, sort_keys=True))
+          print(json.dumps({"backend_route": {"type": "pulumi"}}))
 
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, *args, **kwargs):
@@ -213,12 +140,8 @@ jobs:
       - name: Classify drift without exposing the plan
         shell: bash
         env:
-          PG_CONN_STR: ${{ secrets.PG_CONN_STR }}
           TF_TOKEN_TF_PULUMI_COM: ${{ secrets.TF_TOKEN_TF_PULUMI_COM || secrets.PULUMI_ACCESS_TOKEN }}
           HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
-          PG_SKIP_SCHEMA_CREATION: 'true'
-          PG_SKIP_TABLE_CREATION: 'true'
-          PG_SKIP_INDEX_CREATION: 'true'
           TF_IN_AUTOMATION: 'true'
           TF_INPUT: '0'
         run: |
