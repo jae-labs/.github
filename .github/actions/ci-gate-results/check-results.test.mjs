@@ -63,3 +63,14 @@ test('CLI reports via Actions annotations and sets failure exit code', () => {
   assert.equal(result.status, 1)
   assert.match(result.stderr, /::error::checks: expected success, got cancelled\./)
 })
+
+test('CLI reports successful validation without annotations', () => {
+  const script = fileURLToPath(new URL('./check-results.mjs', import.meta.url))
+  const result = spawnSync(process.execPath, [script], {
+    encoding: 'utf8',
+    env: { CI_GATE_EXPECTED: '{"checks":"success"}', CI_GATE_ACTUAL: '{"checks":"success"}' },
+  })
+  assert.equal(result.status, 0)
+  assert.equal(result.stderr, '')
+  assert.match(result.stdout, /All CI jobs matched their expected results\./)
+})
