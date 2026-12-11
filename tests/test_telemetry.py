@@ -1,6 +1,13 @@
+import contextlib
 import importlib.util
+import io
+import json
+import os
 import pathlib
+import runpy
 import unittest
+import urllib.error
+from unittest.mock import patch
 
 SCRIPT_PATH = pathlib.Path(__file__).resolve().parent.parent / ".github" / "scripts" / "publish-telemetry.py"
 SPEC = importlib.util.spec_from_file_location("publish_telemetry", SCRIPT_PATH)
@@ -99,6 +106,167 @@ class TelemetryContractTests(unittest.TestCase):
             events = telemetry.build_job_events(self.base_env, [job])
             self.assertEqual(len(events), 1)
             self.assertNotIn("ci.job.created_to_started_ms", events[0]["data"])
+
+
+    def test_pull_request_metadata_and_default_workflow_name(self) -> None:
+        env = self.base_env | {
+            "SOURCE_EVENT": "pull_request",
+            "SOURCE_PR": "17",
+            "SOURCE_SHA": "malformed",
+            "SOURCE_BRANCH": "invalid branch",
+            "SOURCE_NAME": "",
+        }
+        data = telemetry.build_workflow_event(env)["data"]
+        self.assertEqual(data["name"], "CI")
+        self.assertEqual(data["ci.workflow.pr_number"], 17)
+        for key in ("ci.workflow.head_sha", "ci.workflow.head_branch", "ci.workflow.name", "branch"):
+            self.assertNotIn(key, data)
+
+    def test_invalid_workflow_values_are_rejected(self) -> None:
+        for key, value, error in (
+            ("SOURCE_RUN_ID", "x", "invalid run_id or attempt"),
+            ("SOURCE_RESULT", "skipped", "unsupported workflow result"),
+            ("SOURCE_EVENT", "schedule", "unsupported workflow event"),
+            ("SOURCE_START", "", "empty timestamp"),
+            ("SOURCE_END", "2026-12-08T19:59:59Z", "workflow end precedes start"),
+        ):
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(ValueError, error):
+                    telemetry.build_workflow_event(self.base_env | {key: value})
+
+    def test_ignores_unfinished_jobs_and_preserves_windows_metadata(self) -> None:
+        stamp = "2026-12-08T20:01:00Z"
+        jobs = [
+            {"status": "in_progress", "conclusion": None},
+            {"status": "completed", "conclusion": "cancelled", "started_at": stamp},
+            {"status": "completed", "conclusion": "failure", "started_at": stamp,
+             "completed_at": stamp, "labels": ["self-hosted", "Windows"]},
+        ]
+        [event] = telemetry.build_job_events(self.base_env | {"SOURCE_BRANCH": ""}, jobs)
+        self.assertEqual(event["data"]["runner.os"], "Windows")
+        self.assertEqual(event["data"]["duration_ms"], 1)
+        self.assertNotIn("branch", event["data"])
+        self.assertEqual(telemetry.infer_runner_os(None), "Linux")
+
+    def test_main_does_not_dispatch_without_an_api_key(self) -> None:
+        with (
+            patch.dict(os.environ, self.base_env | {"HONEYCOMB_API_KEY": " "}, clear=True),
+            patch.object(telemetry, "send_honeycomb_batch") as send,
+            contextlib.redirect_stdout(io.StringIO()) as stdout,
+        ):
+            self.assertEqual(telemetry.main(), 0)
+        send.assert_not_called()
+        self.assertIn("skipping telemetry", stdout.getvalue())
+
+    def test_cli_exits_successfully_when_telemetry_is_disabled(self) -> None:
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            contextlib.redirect_stdout(io.StringIO()) as stdout,
+            self.assertRaises(SystemExit) as exit_status,
+        ):
+            runpy.run_path(str(SCRIPT_PATH), run_name="__main__")
+        self.assertEqual(exit_status.exception.code, 0)
+        self.assertIn("skipping telemetry", stdout.getvalue())
+
+    def test_main_gracefully_keeps_workflow_event_when_job_fetch_fails(self) -> None:
+        env = self.base_env | {"HONEYCOMB_API_KEY": "synthetic", "GH_TOKEN": "fixture"}
+        error = urllib.error.HTTPError(telemetry.GITHUB_API_BASE, 403, "denied", {}, None)
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(telemetry, "fetch_run_jobs", side_effect=error) as fetch,
+            patch.object(telemetry, "send_honeycomb_batch") as send,
+            contextlib.redirect_stdout(io.StringIO()) as stdout,
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+        ):
+            self.assertEqual(telemetry.main(), 0)
+        fetch.assert_called_once_with("jae-labs/tools", "123456789", "1", "fixture")
+        send.assert_called_once_with("synthetic", [telemetry.build_workflow_event(env)])
+        self.assertIn("HTTP 403", stderr.getvalue())
+        self.assertIn("Published 1", stdout.getvalue())
+
+    def test_main_emits_non_ci_workflow_job_events(self) -> None:
+        job = {"id": 42, "status": "completed", "conclusion": "success",
+               "started_at": "2026-12-08T20:00:00Z", "completed_at": "2026-12-08T20:01:00Z"}
+        env = self.base_env | {"HONEYCOMB_API_KEY": "synthetic", "GH_TOKEN": "fixture",
+                               "SOURCE_NAME": "Deploy"}
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(telemetry, "fetch_run_jobs", return_value=[job]),
+            patch.object(telemetry, "send_honeycomb_batch") as send,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(telemetry.main(), 0)
+        send.assert_called_once_with("synthetic", telemetry.build_job_events(env, [job]))
+
+
+class TelemetryTransportTests(unittest.TestCase):
+    def test_request_retries_transient_http_and_network_failures(self) -> None:
+        url = telemetry.GITHUB_API_BASE
+        transient = urllib.error.HTTPError(url, 503, "unavailable", {}, None)
+        network = urllib.error.URLError("temporary network failure")
+        with (
+            patch.object(telemetry.urllib.request, "urlopen",
+                         side_effect=[transient, network, io.BytesIO(b'{"jobs": []}')]) as send,
+            patch.object(telemetry.time, "sleep") as delay,
+        ):
+            self.assertEqual(telemetry.http_request_json(url, headers={}), {"jobs": []})
+        self.assertEqual(send.call_count, 3)
+        self.assertEqual([call.args for call in delay.call_args_list], [(1,), (2,)])
+
+    def test_request_does_not_retry_permanent_http_error(self) -> None:
+        url = telemetry.GITHUB_API_BASE
+        permanent = urllib.error.HTTPError(url, 403, "denied", {}, None)
+        with (
+            patch.object(telemetry.urllib.request, "urlopen", side_effect=permanent) as send,
+            patch.object(telemetry.time, "sleep") as delay,
+        ):
+            with self.assertRaises(urllib.error.HTTPError) as raised:
+                telemetry.http_request_json(url, headers={})
+        self.assertIs(raised.exception, permanent)
+        send.assert_called_once()
+        delay.assert_not_called()
+
+    def test_request_raises_network_error_when_attempts_exhausted(self) -> None:
+        with patch.object(telemetry.urllib.request, "urlopen", side_effect=urllib.error.URLError("offline")):
+            with self.assertRaisesRegex(urllib.error.URLError, "offline"):
+                telemetry.http_request_json(telemetry.GITHUB_API_BASE, headers={}, retries=1)
+
+    def test_zero_allowed_attempts_does_not_issue_a_request(self) -> None:
+        with patch.object(telemetry.urllib.request, "urlopen") as send:
+            self.assertIsNone(
+                telemetry.http_request_json(telemetry.GITHUB_API_BASE, headers={}, retries=0)
+            )
+        send.assert_not_called()
+
+    def test_empty_http_response_returns_no_payload(self) -> None:
+        with patch.object(telemetry.urllib.request, "urlopen", return_value=io.BytesIO()):
+            self.assertIsNone(telemetry.http_request_json(telemetry.GITHUB_API_BASE, headers={}))
+
+    def test_job_listing_paginates_until_short_page(self) -> None:
+        first = [{"id": job_id} for job_id in range(100)]
+        last = [{"id": 100}]
+        with patch.object(telemetry, "http_request_json",
+                          side_effect=[{"jobs": first}, {"jobs": last}]) as request:
+            self.assertEqual(telemetry.fetch_run_jobs("jae-labs/tools", "17", "2", "fixture"),
+                             first + last)
+        self.assertEqual(
+            [call.args[0].split("/actions/")[1] for call in request.call_args_list],
+            ["runs/17/attempts/2/jobs?per_page=100&page=1",
+             "runs/17/attempts/2/jobs?per_page=100&page=2"],
+        )
+
+    def test_honeycomb_batch_validates_per_event_status(self) -> None:
+        events = [{"time": "2026-12-08T20:00:00Z", "data": {"ci.signal": "workflow"}}]
+        with patch.object(telemetry, "http_request_json", return_value=[{"status": 202}]) as request:
+            telemetry.send_honeycomb_batch("fixture", [])
+            request.assert_not_called()
+            telemetry.send_honeycomb_batch("fixture", events)
+        self.assertEqual(request.call_args.args, (telemetry.HONEYCOMB_BATCH_URL,))
+        self.assertEqual(request.call_args.kwargs["method"], "POST")
+        self.assertEqual(json.loads(request.call_args.kwargs["body"]), events)
+        with patch.object(telemetry, "http_request_json", return_value=[{"status": 400}, {"status": 202}]):
+            with self.assertRaisesRegex(RuntimeError, r"batch rejected 1 event"):
+                telemetry.send_honeycomb_batch("fixture", events)
 
 
 if __name__ == "__main__":
