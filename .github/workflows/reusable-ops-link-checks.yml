@@ -22,6 +22,6 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - uses: jae-labs/.github/.github/actions/link-checks@main
+      - uses: jae-labs/.github/.github/actions/link-checks@f5d1204365b9dbd6932e6a1943ac69ee91e8cf23
         with:
           mode: ${{ inputs.mode }}
