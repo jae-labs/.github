@@ -256,8 +256,12 @@ class TelemetryTransportTests(unittest.TestCase):
         )
 
     def test_honeycomb_batch_validates_per_event_status(self) -> None:
-        events = [{"time": "2026-12-08T20:00:00Z", "data": {"ci.signal": "workflow"}}]
-        with patch.object(telemetry, "http_request_json", return_value=[{"status": 202}]) as request:
+        events = [
+            {"time": "2026-12-08T20:00:00Z", "data": {"ci.signal": "workflow"}},
+            {"time": "2026-12-08T20:01:00Z", "data": {"ci.signal": "job"}},
+        ]
+        accepted = [{"status": 202}, {"status": 202}]
+        with patch.object(telemetry, "http_request_json", return_value=accepted) as request:
             telemetry.send_honeycomb_batch("fixture", [])
             request.assert_not_called()
             telemetry.send_honeycomb_batch("fixture", events)
@@ -265,7 +269,7 @@ class TelemetryTransportTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["method"], "POST")
         self.assertEqual(json.loads(request.call_args.kwargs["body"]), events)
         with patch.object(telemetry, "http_request_json", return_value=[{"status": 400}, {"status": 202}]):
-            with self.assertRaisesRegex(RuntimeError, r"batch rejected 1 event"):
+            with self.assertRaisesRegex(RuntimeError, r"^Honeycomb batch rejected 1 event\(s\)$"):
                 telemetry.send_honeycomb_batch("fixture", events)
 
 
