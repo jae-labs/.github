@@ -41,6 +41,15 @@ runs:
         build=()
         if [[ "$LANGUAGE" == go ]]; then build+=(--build-mode=autobuild); fi
         for side in base candidate; do
+          if [[ "$LANGUAGE" == python ]]; then
+            git -C "$GITHUB_WORKSPACE/codeql-$side" ls-files -z -- \
+              '*.py' '*.pyw' '*.pyi' '*.ipynb' '*.pyx' '*.pxd' '*.pxi' > "$scan_dir/$side-python-files"
+            if [[ ! -s "$scan_dir/$side-python-files" ]]; then
+              printf '%s\n' '{"version":"2.1.0","runs":[{"tool":{"driver":{"rules":[]}},"results":[]}]}' > "$scan_dir/$side.sarif"
+              echo "No tracked Python sources on $side; treating findings as empty."
+              continue
+            fi
+          fi
           if ! "$cli" database create "$scan_dir/$side-db" --language="$LANGUAGE" \
               --source-root="$GITHUB_WORKSPACE/codeql-$side" --threads=2 "${build[@]}" > "$scan_dir/create.log" 2>&1 ||
              ! "$cli" database analyze "$scan_dir/$side-db" \
