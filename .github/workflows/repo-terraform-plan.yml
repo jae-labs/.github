@@ -229,6 +229,11 @@ jobs:
             elif grep -Eiq 'invalid|syntax error|unsupported argument|missing required argument' "$scratch/plan.log"; then
               kind=configuration
             fi
+            for pattern in 'Error acquiring the state lock' 'Too many requests' 'API rate limit' 'Failed to load plugin schemas' 'Failed to instantiate provider' 'Inconsistent dependency lock file' 'Missing required argument' 'Invalid provider configuration' 'Could not retrieve state' 'Failed to save plan' 'Unsupported operation' 'Error refreshing state' 'no matching state' 'Saved plan is stale' 'Error reading' 'Error:  ' 'No value for required variable' 'backend' 'checksum' 'plugin' 'timeout' 'connection' 'permission' 'credentials' 'rate limit' 'locked' '404' '403' '401' '422' '500' 'no such file' 'workspace' 'Terraform Cloud'; do
+              if grep -Fqi -- "$pattern" "$scratch/plan.log"; then
+                printf 'Diagnostic category matched: %s\n' "$pattern"
+              fi
+            done
             echo "::error::Terraform plan failed for ${TF_MODULE_PATH} (${kind}). Raw diagnostics withheld."
             exit 1
           fi
