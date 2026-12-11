@@ -15,7 +15,7 @@ on:
         description: Optional Honeycomb CI timing key.
         required: false
       FLASHCARDS_HOMEBREW_TAP_TOKEN:
-        description: Existing Homebrew tap credential; used only by the protected production update job.
+        description: Existing Homebrew tap credential; used only by the main-branch Homebrew update job.
         required: false
 
 permissions: {}
@@ -158,7 +158,7 @@ jobs:
     env:
       HONEYCOMB_ENABLED: ${{ secrets.HONEYCOMB_API_KEY != '' }}
     needs: release
-    environment: production
+    if: github.ref == 'refs/heads/main'
     steps:
 
       - name: Get latest release info
