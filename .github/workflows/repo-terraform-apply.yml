@@ -19,6 +19,8 @@ on:
         required: false
       SUPABASE_ACCESS_TOKEN:
         required: false
+      LAUNCHDARKLY_ACCESS_TOKEN:
+        required: false
       PULUMI_ACCESS_TOKEN:
         required: false
       TF_TOKEN_TF_PULUMI_COM:
@@ -73,6 +75,7 @@ jobs:
          (inputs.module-path == 'doppler' && inputs.provider-token-name == 'DOPPLER_TOKEN') ||
          (inputs.module-path == 'github' && inputs.provider-token-name == 'GITHUB_TOKEN') ||
          (inputs.module-path == 'honeycomb' && inputs.provider-token-name == 'HONEYCOMB_API_KEY') ||
+         (inputs.module-path == 'launchdarkly' && inputs.provider-token-name == 'LAUNCHDARKLY_ACCESS_TOKEN') ||
          (inputs.module-path == 'oci' && inputs.provider-token-name == '') ||
          (inputs.module-path == 'sentry' && inputs.provider-token-name == 'SENTRY_AUTH_TOKEN') ||
          (inputs.module-path == 'supabase' && inputs.provider-token-name == 'SUPABASE_ACCESS_TOKEN') ||
@@ -134,16 +137,17 @@ jobs:
               TAILSCALE_API_KEY) VAL="$TAILSCALE_API_KEY" ;;
               HONEYCOMB_API_KEY) VAL="$HONEYCOMB_API_KEY" ;;
               SUPABASE_ACCESS_TOKEN) VAL="$SUPABASE_ACCESS_TOKEN" ;;
+              LAUNCHDARKLY_ACCESS_TOKEN) VAL="$LAUNCHDARKLY_ACCESS_TOKEN" ;;
               *) echo "Unsupported provider token name" >&2; exit 1 ;;
             esac
             if [ -n "$PROVIDER_TOKEN" ]; then
               VAL="$PROVIDER_TOKEN"
             fi
-            unset PROVIDER_TOKEN GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY SUPABASE_ACCESS_TOKEN
+            unset PROVIDER_TOKEN GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY SUPABASE_ACCESS_TOKEN LAUNCHDARKLY_ACCESS_TOKEN
             export "$PROVIDER_TOKEN_NAME=$VAL"
             unset VAL
           else
-            unset PROVIDER_TOKEN GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY SUPABASE_ACCESS_TOKEN
+            unset PROVIDER_TOKEN GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY SUPABASE_ACCESS_TOKEN LAUNCHDARKLY_ACCESS_TOKEN
           fi
           plan_file="$(mktemp "${TMPDIR:-/tmp}/terraform-plan.XXXXXX")"
           trap 'rm -f "${plan_file}"' EXIT
@@ -180,6 +184,7 @@ jobs:
           GRAFANA_K6_ACCESS_TOKEN: ${{ secrets.GRAFANA_K6_ACCESS_TOKEN }}
           HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          LAUNCHDARKLY_ACCESS_TOKEN: ${{ secrets.LAUNCHDARKLY_ACCESS_TOKEN }}
 
       - name: Cleanup OCI credentials
         if: always() && inputs.module-path == 'oci'
