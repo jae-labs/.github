@@ -6,7 +6,7 @@ on:
       modules:
         description: JSON array of allowed Terraform root module directories.
         type: string
-        default: '["github", "cloudflare", "doppler", "oci", "tailscale", "sentry", "honeycomb"]'
+        default: '["github", "cloudflare", "doppler", "oci", "tailscale", "sentry", "honeycomb", "supabase"]'
     secrets:
       TF_TOKEN_TF_PULUMI_COM:
         required: false
@@ -23,6 +23,8 @@ on:
       TAILSCALE_API_KEY:
         required: false
       HONEYCOMB_API_KEY:
+        required: false
+      SUPABASE_ACCESS_TOKEN:
         required: false
       OCI_PRIVATE_KEY:
         required: false
@@ -81,7 +83,7 @@ jobs:
           import json, re, subprocess, sys
 
           base_sha, raw_mods = sys.argv[1], sys.argv[2]
-          allowed = {"github", "cloudflare", "doppler", "oci", "tailscale", "sentry", "honeycomb"}
+          allowed = {"github", "cloudflare", "doppler", "oci", "tailscale", "sentry", "honeycomb", "supabase"}
           all_mods = [m for m in json.loads(raw_mods) if m in allowed]
           if not re.fullmatch(r"[0-9a-f]{40}", base_sha):
               print("modules=[]")
@@ -149,6 +151,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           TAILSCALE_API_KEY: ${{ secrets.TAILSCALE_API_KEY }}
           HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
           OCI_REGION: ${{ secrets.OCI_REGION }}
@@ -168,37 +171,42 @@ jobs:
           case "$TF_MODULE_PATH" in
             github)
               export GITHUB_TOKEN="$GH_TOKEN"
-              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
+              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY SUPABASE_ACCESS_TOKEN
               unset OCI_PRIVATE_KEY OCI_FINGERPRINT OCI_REGION OCI_TENANCY_OCID OCI_USER_OCID
               unset TF_VAR_OCI_AVAILABILITY_DOMAIN TF_VAR_OCI_COMPARTMENT_OCID TF_VAR_OCI_SSH_AUTHORIZED_KEYS TF_VAR_SSH_INGRESS_CIDR TF_VAR_TAILSCALE_AUTH_KEY
               ;;
             cloudflare)
-              unset GH_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
+              unset GH_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY SUPABASE_ACCESS_TOKEN
               unset OCI_PRIVATE_KEY OCI_FINGERPRINT OCI_REGION OCI_TENANCY_OCID OCI_USER_OCID
               unset TF_VAR_OCI_AVAILABILITY_DOMAIN TF_VAR_OCI_COMPARTMENT_OCID TF_VAR_OCI_SSH_AUTHORIZED_KEYS TF_VAR_SSH_INGRESS_CIDR TF_VAR_TAILSCALE_AUTH_KEY
               ;;
             doppler)
-              unset GH_TOKEN CLOUDFLARE_API_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
+              unset GH_TOKEN CLOUDFLARE_API_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY SUPABASE_ACCESS_TOKEN
               unset OCI_PRIVATE_KEY OCI_FINGERPRINT OCI_REGION OCI_TENANCY_OCID OCI_USER_OCID
               unset TF_VAR_OCI_AVAILABILITY_DOMAIN TF_VAR_OCI_COMPARTMENT_OCID TF_VAR_OCI_SSH_AUTHORIZED_KEYS TF_VAR_SSH_INGRESS_CIDR TF_VAR_TAILSCALE_AUTH_KEY
               ;;
             sentry)
-              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
+              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY SUPABASE_ACCESS_TOKEN
               unset OCI_PRIVATE_KEY OCI_FINGERPRINT OCI_REGION OCI_TENANCY_OCID OCI_USER_OCID
               unset TF_VAR_OCI_AVAILABILITY_DOMAIN TF_VAR_OCI_COMPARTMENT_OCID TF_VAR_OCI_SSH_AUTHORIZED_KEYS TF_VAR_SSH_INGRESS_CIDR TF_VAR_TAILSCALE_AUTH_KEY
               ;;
             tailscale)
-              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN HONEYCOMB_API_KEY
+              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN HONEYCOMB_API_KEY SUPABASE_ACCESS_TOKEN
               unset OCI_PRIVATE_KEY OCI_FINGERPRINT OCI_REGION OCI_TENANCY_OCID OCI_USER_OCID
               unset TF_VAR_OCI_AVAILABILITY_DOMAIN TF_VAR_OCI_COMPARTMENT_OCID TF_VAR_OCI_SSH_AUTHORIZED_KEYS TF_VAR_SSH_INGRESS_CIDR TF_VAR_TAILSCALE_AUTH_KEY
               ;;
             honeycomb)
-              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY
+              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY SUPABASE_ACCESS_TOKEN
+              unset OCI_PRIVATE_KEY OCI_FINGERPRINT OCI_REGION OCI_TENANCY_OCID OCI_USER_OCID
+              unset TF_VAR_OCI_AVAILABILITY_DOMAIN TF_VAR_OCI_COMPARTMENT_OCID TF_VAR_OCI_SSH_AUTHORIZED_KEYS TF_VAR_SSH_INGRESS_CIDR TF_VAR_TAILSCALE_AUTH_KEY
+              ;;
+            supabase)
+              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
               unset OCI_PRIVATE_KEY OCI_FINGERPRINT OCI_REGION OCI_TENANCY_OCID OCI_USER_OCID
               unset TF_VAR_OCI_AVAILABILITY_DOMAIN TF_VAR_OCI_COMPARTMENT_OCID TF_VAR_OCI_SSH_AUTHORIZED_KEYS TF_VAR_SSH_INGRESS_CIDR TF_VAR_TAILSCALE_AUTH_KEY
               ;;
             oci)
-              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
+              unset GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY SUPABASE_ACCESS_TOKEN
               printf '%s' "$OCI_PRIVATE_KEY" > "$scratch/oci-api-key.pem"
               chmod 600 "$scratch/oci-api-key.pem"
               unset OCI_PRIVATE_KEY
