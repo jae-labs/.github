@@ -11,9 +11,6 @@ on:
         required: false
         type: string
     secrets:
-      CODECOV_TOKEN:
-        description: Optional Codecov upload token.
-        required: false
       HONEYCOMB_API_KEY:
         description: Optional Honeycomb build telemetry key.
         required: false

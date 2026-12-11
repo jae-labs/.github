@@ -2,10 +2,6 @@ name: Publish Flashcards coverage
 
 on:
   workflow_call:
-    secrets:
-      CODECOV_TOKEN:
-        description: Optional Codecov upload token.
-        required: false
 
 permissions: {}
 
