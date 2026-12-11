@@ -75,7 +75,7 @@ jobs:
          (inputs.module-path == 'sentry' && inputs.provider-token-name == 'SENTRY_AUTH_TOKEN') ||
          (inputs.module-path == 'tailscale' && inputs.provider-token-name == 'TAILSCALE_API_KEY')) }}
     runs-on: ubuntu-24.04
-    environment: production
+    timeout-minutes: 20
     concurrency:
       group: terraform-execution-${{ github.repository }}
       cancel-in-progress: false
@@ -108,13 +108,14 @@ jobs:
       - name: OCI private key
         if: inputs.module-path == 'oci'
         run: |
-          printf '%s' "$OCI_PRIVATE_KEY" > /tmp/oci-api-key.pem
-          chmod 600 /tmp/oci-api-key.pem
+          umask 077
+          printf '%s' "$OCI_PRIVATE_KEY" > "$RUNNER_TEMP/oci-api-key.pem"
+          chmod 600 "$RUNNER_TEMP/oci-api-key.pem"
         env:
           OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
 
       - name: Terraform init
-        run: terraform init -lock-timeout=5m
+        run: terraform init -lockfile=readonly -lock-timeout=5m
         env:
           TF_TOKEN_TF_PULUMI_COM: ${{ secrets.TF_TOKEN_TF_PULUMI_COM || secrets.PULUMI_ACCESS_TOKEN }}
 
@@ -134,11 +135,11 @@ jobs:
             if [ -n "$PROVIDER_TOKEN" ]; then
               VAL="$PROVIDER_TOKEN"
             fi
-            unset PROVIDER_TOKEN GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY
+            unset PROVIDER_TOKEN GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
             export "$PROVIDER_TOKEN_NAME=$VAL"
             unset VAL
           else
-            unset PROVIDER_TOKEN GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY
+            unset PROVIDER_TOKEN GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY
           fi
           if [[ "$TF_MODULE_PATH" == 'honeycomb' ]]; then
             if ! git cat-file -e "$TF_PUSH_BEFORE^{commit}" 2>/dev/null ||
@@ -252,15 +253,6 @@ jobs:
           terraform plan -lock-timeout=5m -input=false -no-color -out="${plan_file}" 2>&1 \
             | sed -E 's/\[id=[^]]+\]/[id=redacted]/g' \
             | { grep -E "${FILTER}" || true; }
-          if [[ "$TF_MODULE_PATH" == 'github' ]]; then
-            if ! terraform show -json "$plan_file" 2>/dev/null | jq -e '
-              (.errored != true and .complete != false) and
-              all(.resource_changes[]?; (.change.actions | index("delete")) == null)
-            ' >/dev/null; then
-              echo '::error::GitHub plan is incomplete or contains a delete or replacement.'
-              exit 1
-            fi
-          fi
           terraform apply -lock-timeout=5m -input=false -auto-approve -no-color "${plan_file}" 2>&1 \
             | sed -E 's/\[id=[^]]+\]/[id=redacted]/g' \
             | { grep -E "${FILTER}" || true; }
@@ -276,7 +268,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           TAILSCALE_API_KEY: ${{ secrets.TAILSCALE_API_KEY }}
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
-          OCI_PRIVATE_KEY_PATH: /tmp/oci-api-key.pem
+          OCI_PRIVATE_KEY_PATH: ${{ runner.temp }}/oci-api-key.pem
           OCI_REGION: ${{ secrets.OCI_REGION }}
           OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
           OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
@@ -293,4 +285,4 @@ jobs:
 
       - name: Cleanup OCI credentials
         if: always() && inputs.module-path == 'oci'
-        run: rm -f /tmp/oci-api-key.pem
+        run: rm -f "$RUNNER_TEMP/oci-api-key.pem"

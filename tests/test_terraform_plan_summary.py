@@ -1,0 +1,114 @@
+"""Contract tests for the Terraform plan summarizer embedded in repo-terraform-plan.yml."""
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/repo-terraform-plan.yml"
+SCRIPT_INDENT = " " * 10
+
+
+def make_plan(resource_changes=None, resource_drift=None, complete=True, errored=False, format_version="1.2"):
+    return {
+        "format_version": format_version,
+        "complete": complete,
+        "errored": errored,
+        "resource_changes": resource_changes or [],
+        "resource_drift": resource_drift or [],
+    }
+
+
+def managed(address, actions, before=None, after=None):
+    return {
+        "address": address,
+        "mode": "managed",
+        "change": {
+            "actions": actions,
+            "before": before,
+            "after": after,
+        },
+    }
+
+
+class TerraformPlanSummaryTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = Path(directory.name)
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        source = workflow.split("<<'PYTHON' > \"$scratch/summarize.py\"\n", 1)[1].split(
+            "\n" + SCRIPT_INDENT + "PYTHON", 1
+        )[0]
+        self.script = self.directory / "summarize.py"
+        self.script.write_text(
+            "\n".join(line.removeprefix(SCRIPT_INDENT) for line in source.splitlines()),
+            encoding="utf-8",
+        )
+        spec = importlib.util.spec_from_file_location("summarize_plan", self.script)
+        self.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.mod)
+
+    def test_noop_plan(self):
+        plan = make_plan(resource_changes=[managed("github_repository.repos[\"terraform\"]", ["no-op"])])
+        md, counts = self.mod.summarize_plan("github", plan)
+        self.assertEqual(counts["create"], 0)
+        self.assertEqual(counts["update"], 0)
+        self.assertEqual(counts["delete"], 0)
+        self.assertEqual(counts["replace"], 0)
+        self.assertIn("No infrastructure changes planned.", md)
+        self.assertNotIn("[!WARNING]", md)
+
+    def test_mixed_changes_and_no_secret_leakage(self):
+        secret_val = "super-secret-token-value-12345"
+        plan = make_plan(
+            resource_changes=[
+                managed("github_repository_environment.envs[\"terraform:production\"]", ["delete"], before={"token": secret_val}),
+                managed("github_actions_organization_permissions.org", ["create"], after={"secret": secret_val}),
+                managed("github_repository.repos[\"terraform\"]", ["update"], before={"x": "a"}, after={"x": secret_val}),
+                managed("cloudflare_dns_record.www", ["delete", "create"], before={"ip": "1.2.3.4"}, after={"ip": "5.6.7.8"}),
+            ],
+            resource_drift=[
+                managed("honeycombio_dataset.ci", ["update"], before={"ts": "1"}, after={"ts": "2"}),
+            ],
+        )
+        md, counts = self.mod.summarize_plan("github", plan)
+        self.assertEqual(counts["create"], 1)
+        self.assertEqual(counts["update"], 1)
+        self.assertEqual(counts["delete"], 1)
+        self.assertEqual(counts["replace"], 1)
+        self.assertEqual(counts["drift"], 1)
+        self.assertIn("[!WARNING]", md)
+        self.assertIn("github_repository_environment.envs[\"terraform:production\"]", md)
+        self.assertIn("- destroy", md)
+        self.assertIn("-/+ replace", md)
+        self.assertNotIn(secret_val, md)
+        self.assertNotIn("1.2.3.4", md)
+        self.assertNotIn("5.6.7.8", md)
+
+    def test_incomplete_or_errored_plan_raises(self):
+        with self.assertRaises(ValueError):
+            self.mod.summarize_plan("github", make_plan(complete=False))
+        with self.assertRaises(ValueError):
+            self.mod.summarize_plan("github", make_plan(errored=True))
+        with self.assertRaises(ValueError):
+            self.mod.summarize_plan("github", make_plan(format_version="2.0"))
+
+    def test_cli_writes_summary_file(self):
+        plan_path = self.directory / "plan.json"
+        summary_path = self.directory / "summary.md"
+        plan_path.write_text(json.dumps(make_plan(resource_changes=[
+            managed("github_actions_organization_permissions.org", ["create"]),
+        ])), encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, "-I", str(self.script), "github", str(plan_path), str(summary_path)],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("Terraform Plan (github): 1 to add, 0 to change, 0 to replace, 0 to destroy", proc.stdout)
+        self.assertIn("github_actions_organization_permissions.org", summary_path.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()
