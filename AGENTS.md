@@ -70,7 +70,10 @@ Managed in `jae-labs/terraform/honeycomb/` (2 boards, 2 SLOs). Do not rename or 
 
 ## Local Validation Commands
 
-Keep tests aligned with behavior changes. Add tests for new behavior, update tests when behavior changes, and remove tests for deleted behavior while keeping coverage for behavior that remains. Use synthetic fixtures, assert observable outcomes, and run the relevant tests before submitting changes.
+- Keep tests aligned with behavior changes. Add tests for new behavior, update tests when behavior changes, and remove tests for deleted behavior while keeping coverage for behavior that remains. For bug fixes, show the regression test failing before the fix when practical.
+- Use the smallest test that exercises the behavior. Add focused integration tests at real boundaries, and reserve end-to-end tests for a few critical user journeys. Assert observable outcomes, not implementation details.
+- Keep tests isolated and deterministic. Use synthetic fixtures, control time when it matters, and mock external I/O when it is not the boundary under test.
+- Use coverage to find untested behavior. Do not remove assertions, narrow measured scope, hide unreachable code, or weaken CI gates to meet a coverage target. Run the relevant tests before submitting changes.
 
 ```bash
 actionlint -ignore '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
