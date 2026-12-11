@@ -77,6 +77,34 @@ version = "2.0.post1.dev2"
             ("development", "2.0.post1.dev2"),
         ])
 
+    def test_unsupported_lockfile_versions_are_rejected(self):
+        for parse, content, message in (
+            (policy.npm_lock, '{"lockfileVersion": 1, "packages": {}}', "unsupported npm"),
+            (policy.uv_lock, "version = 2", "unsupported uv"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                list(parse(content))
+
+    def test_incomplete_terraform_provider_records_are_rejected(self):
+        opening = 'provider "registry.terraform.io/hashicorp/sample" {\n'
+        for content, message in (
+            ("format = 1", "unexpected Terraform lockfile content"),
+            (opening + "}\n", "provider has no version"),
+            (opening + '  version = "1.0.0"\n  version = "2.0.0"\n}\n', "repeated version"),
+            (opening + '  version = "1.0.0"\n', "provider block is not closed"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                list(policy.terraform_lock(content))
+
+    def test_go_ignores_stable_modules_and_unrelated_directives(self):
+        content = """
+module example.org/project
+exclude example.org/excluded v1.2.3-beta.1
+require example.org/stable v1.2.3
+require example.org/prerelease v2.0.0-beta.1 // indirect
+"""
+        self.assertEqual(list(policy.go_mod(content)), [("example.org/prerelease", "v2.0.0-beta.1")])
+
     def test_prerelease_bounds_are_not_exact_python_selections(self):
         content = """
 [project]
@@ -202,6 +230,32 @@ class ComparisonTest(unittest.TestCase):
         result = self.check(self.commit())
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Go untagged pseudoversions (not blocked): 1; new: 1", result.stdout)
+
+    def test_reports_requirement_and_go_tool_versions_but_ignores_generic_docs(self):
+        self.write("README.md", "Example: v3.8.1-rc.1")
+        self.write("requirements/runtime.txt", "Example_Dependency==1.0rc1\n")
+        self.write(".go-version", "go1.27rc1\n")
+        result = self.check(self.commit())
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("New prereleases: 2", result.stdout)
+        self.assertIn("example-dependency", result.stdout)
+        self.assertIn("go1.27rc1", result.stdout)
+        self.assertNotIn("README.md", result.stdout)
+
+    def test_oversized_manifest_is_rejected_before_parsing(self):
+        # Sparse fixture tests the actual Git blob-size check without a large
+        # on-disk input. The public CLI must not attempt to parse the blob.
+        with (self.repo / "package-lock.json").open("wb") as file:
+            file.truncate(32 * 1024 * 1024 + 1)
+        result = self.check(self.commit())
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("invalid or unsupported dependency input", result.stderr)
+        self.assertNotIn("New prereleases:", result.stdout)
+
+    def test_cli_rejects_non_commit_identifier(self):
+        result = self.check("main")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("must be full hexadecimal commit SHAs", result.stderr)
 
     def test_symlink_input_fails_without_reading_target(self):
         (self.repo / "uv.lock").symlink_to("/not/a/fixture")
