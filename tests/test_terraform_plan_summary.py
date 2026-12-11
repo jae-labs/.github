@@ -68,7 +68,7 @@ class TerraformPlanSummaryTests(unittest.TestCase):
                 managed("github_repository_environment.envs[\"terraform:production\"]", ["delete"], before={"token": secret_val}),
                 managed("github_actions_organization_permissions.org", ["create"], after={"secret": secret_val}),
                 managed("github_repository.repos[\"terraform\"]", ["update"], before={"x": "a"}, after={"x": secret_val}),
-                managed("cloudflare_dns_record.www", ["delete", "create"], before={"ip": "1.2.3.4"}, after={"ip": "5.6.7.8"}),
+                managed("cloudflare_dns_record.www", ["delete", "create"], before={"ip": "192.0.2.21"}, after={"ip": "192.0.2.22"}),
             ],
             resource_drift=[
                 managed("honeycombio_dataset.ci", ["update"], before={"ts": "1"}, after={"ts": "2"}),
@@ -85,8 +85,8 @@ class TerraformPlanSummaryTests(unittest.TestCase):
         self.assertIn("- destroy", md)
         self.assertIn("-/+ replace", md)
         self.assertNotIn(secret_val, md)
-        self.assertNotIn("1.2.3.4", md)
-        self.assertNotIn("5.6.7.8", md)
+        self.assertNotIn("192.0.2.21", md)
+        self.assertNotIn("192.0.2.22", md)
 
     def test_incomplete_or_errored_plan_raises(self):
         with self.assertRaises(ValueError):
