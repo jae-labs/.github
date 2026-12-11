@@ -1,0 +1,73 @@
+name: Publish Vitest coverage
+
+on:
+  workflow_call:
+    inputs:
+      package-manager:
+        description: npm or pnpm
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  publish-coverage:
+    name: Publish Vitest coverage
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        if: inputs.package-manager == 'pnpm'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+          cache: ${{ inputs.package-manager }}
+
+      - name: Install dependencies and run coverage tests
+        shell: bash
+        env:
+          PACKAGE_MANAGER: ${{ inputs.package-manager }}
+        run: |
+          case "$PACKAGE_MANAGER" in
+            pnpm)
+              pnpm install --frozen-lockfile
+              pnpm run test:coverage
+              ;;
+            npm)
+              npm ci
+              npm run test:coverage
+              ;;
+            *)
+              echo '::error::Coverage supports only npm and pnpm.'
+              exit 1
+              ;;
+          esac
+          test -s coverage/lcov.info
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: test-coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
+        with:
+          use_oidc: true
+          files: coverage/lcov.info
+          disable_search: true
+          disable_telem: true
+          fail_ci_if_error: true
