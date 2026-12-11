@@ -8,7 +8,7 @@ permissions: {}
 jobs:
   publish-coverage:
     name: Publish Pages coverage
-    uses: ./.github/workflows/reusable-ci-vitest-coverage.yml
+    uses: ./.github/workflows/reusable-ops-vitest-coverage.yml
     permissions:
       contents: read
       id-token: write
