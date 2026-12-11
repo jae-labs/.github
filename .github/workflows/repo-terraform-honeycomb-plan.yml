@@ -14,8 +14,6 @@ on:
     secrets:
       HONEYCOMB_API_KEY:
         required: false
-      PG_CONN_STR:
-        required: false
       PULUMI_ACCESS_TOKEN:
         required: false
       TF_TOKEN_TF_PULUMI_COM:
@@ -85,17 +83,13 @@ jobs:
       - name: Plan and show only action counts
         shell: bash
         env:
-          PG_CONN_STR: ${{ secrets.PG_CONN_STR }}
           TF_TOKEN_TF_PULUMI_COM: ${{ secrets.TF_TOKEN_TF_PULUMI_COM || secrets.PULUMI_ACCESS_TOKEN }}
           HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
-          PG_SKIP_SCHEMA_CREATION: 'true'
-          PG_SKIP_TABLE_CREATION: 'true'
-          PG_SKIP_INDEX_CREATION: 'true'
           TF_IN_AUTOMATION: 'true'
           TF_INPUT: '0'
         run: |
           set -euo pipefail
-          [[ ( -n "$PG_CONN_STR" || -n "$TF_TOKEN_TF_PULUMI_COM" ) && -n "$HONEYCOMB_API_KEY" ]]
+          [[ -n "$TF_TOKEN_TF_PULUMI_COM" && -n "$HONEYCOMB_API_KEY" ]]
           umask 077
           scratch=$(mktemp -d)
           trap 'rm -rf -- "$scratch"' EXIT
