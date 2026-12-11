@@ -30,7 +30,7 @@ Every repository and workflow in `jae-labs` follows six core principles:
 | `reusable-ci-*.yml` | Org-wide ecosystem CI & security | `reusable-ci-baseline.yml`, `reusable-ci-python.yml`, `reusable-ci-node.yml`, `reusable-ci-go.yml`, `reusable-ci-hacs.yml`, `reusable-ci-terraform.yml`, `reusable-ci-homebrew.yml`, `reusable-ci-security.yml` |
 | `reusable-cd-*.yml` | Org-wide ecosystem CD | `reusable-cd-hacs-release.yml` |
 | `reusable-ops-*.yml` | Org-wide governance, auditing & telemetry | `reusable-ops-telemetry.yml`, `reusable-ops-dependabot-automerge.yml`, `reusable-ops-dependency-review.yml`, `reusable-ops-license-report.yml`, `reusable-ops-security-advisory.yml`, `reusable-ops-security-delta.yml`, `reusable-ops-workflow-audit.yml`, `reusable-ops-link-checks.yml`, `reusable-ops-govulncheck.yml` |
-| `repo-<repo>-*.yml` | Repo-specific workflows hosted centrally | `repo-pages-deploy.yml`, `repo-tools-deploy.yml`, `repo-jobpulse-coverage.yml`, `repo-template-release.yml`, `repo-sentinel-scan.yml`, `repo-flashcards-release-build.yml`, `repo-flashcards-release-attest.yml`, `repo-terraform-apply.yml`, `repo-terraform-honeycomb-plan.yml`, `repo-terraform-honeycomb-diagnose.yml` |
+| `repo-<repo>-*.yml` | Repo-specific workflows hosted centrally | `repo-pages-deploy.yml`, `repo-tools-deploy.yml`, `repo-jobpulse-coverage.yml`, `repo-template-release.yml`, `repo-sentinel-scan.yml`, `repo-flashcards-release-build.yml`, `repo-flashcards-release-attest.yml`, `repo-terraform-apply.yml`, `repo-terraform-honeycomb-diagnose.yml` |
 
 ## Shared Composite Actions (`.github/actions/`)
 
