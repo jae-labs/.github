@@ -23,6 +23,10 @@ on:
         description: Makefile target to run for project checks.
         type: string
         default: ci
+      run-checks-on-docs:
+        description: Run project checks when only documentation or metadata changes.
+        type: boolean
+        default: false
       docs-links:
         description: Run local documentation link checks.
         type: boolean
@@ -63,9 +67,10 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RUN_CHECKS_ON_DOCS: ${{ inputs.run-checks-on-docs }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT_NAME" != 'pull_request' ]] || [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+          if [[ "$RUN_CHECKS_ON_DOCS" == 'true' ]] || [[ "$EVENT_NAME" != 'pull_request' ]] || [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo 'code=true' >> "$GITHUB_OUTPUT"
             exit 0
           fi
