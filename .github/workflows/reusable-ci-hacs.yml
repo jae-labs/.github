@@ -109,19 +109,23 @@ jobs:
 
           report = json.loads(Path("coverage/coverage.json").read_text())
 
-          def percentage(covered, total):
+          def percentage(summary, covered_key, total_key, metric):
+              covered, total = summary.get(covered_key), summary.get(total_key)
+              if type(covered) is not int or type(total) is not int or not 0 <= covered <= total:
+                  raise ValueError(f"Invalid {metric} coverage counts: expected integers with 0 <= covered <= total.")
               return f"{covered / total:.1%}" if total else "N/A"
 
           def row(name, summary):
-              lines = percentage(summary["covered_lines"], summary["num_statements"])
-              branches = percentage(summary["covered_branches"], summary["num_branches"])
-              print(f"| {name} | {lines} | {branches} |")
+              lines = percentage(summary, "covered_lines", "num_statements", "line")
+              branches = percentage(summary, "covered_branches", "num_branches", "branch")
+              return f"| {name} | {lines} | {branches} |"
 
-          print("| File | Line coverage | Branch coverage |")
-          print("| --- | ---: | ---: |")
-          for path, file in sorted(report["files"].items()):
+          rows = [
               row(path.replace("|", r"\|"), file["summary"])
-          row("**Total**", report["totals"])
+              for path, file in sorted(report["files"].items())
+          ]
+          rows.append(row("**Total**", report["totals"]))
+          print("\n".join(["| File | Line coverage | Branch coverage |", "| --- | ---: | ---: |", *rows]))
           PYTHON
 
       - name: Run Ruff
