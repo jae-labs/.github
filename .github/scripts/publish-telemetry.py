@@ -252,10 +252,17 @@ def send_honeycomb_batch(api_key: str, events: list[dict[str, Any]]) -> None:
     result = http_request_json(
         HONEYCOMB_BATCH_URL, headers=headers, method="POST", body=body
     )
-    if isinstance(result, list):
-        failed = [item for item in result if item.get("status", 202) >= 300]
-        if failed:
-            raise RuntimeError(f"Honeycomb batch rejected {len(failed)} event(s)")
+    if not isinstance(result, list) or len(result) != len(events):
+        raise RuntimeError("Honeycomb batch acknowledgement count does not match sent events")
+    failed = 0
+    for item in result:
+        status = item.get("status") if isinstance(item, dict) else None
+        if type(status) is not int or not 100 <= status < 600:
+            raise RuntimeError("Honeycomb batch acknowledgement contains an invalid status")
+        if not 200 <= status < 300:
+            failed += 1
+    if failed:
+        raise RuntimeError(f"Honeycomb batch rejected {failed} event(s)")
 
 
 def main() -> int:
