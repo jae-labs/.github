@@ -83,6 +83,7 @@ Managed in `jae-labs/terraform/honeycomb/` (2 boards, 2 SLOs). Do not rename or 
 - Use the smallest test that proves the behavior. Use real boundaries in focused integration tests and reserve end-to-end tests for critical user journeys. Assert observable outcomes, including relevant failure and recovery cases.
 - Keep tests isolated and deterministic. Use synthetic fixtures, control time when needed, and replace external I/O when it is not the boundary under test. Wait for observable conditions rather than fixed sleeps.
 - Aim for 100% meaningful coverage and report line and branch coverage separately where available. Coverage shows execution, not assertion strength. Use targeted mutation when helpful to verify that an assertion detects a broken rule.
+- Prioritize tests for critical user journeys, security boundaries, data integrity, and previously observed failures. Treat coverage gaps as a prompt to assess risk, not an instruction to manufacture tests. When reviewing coverage, check that CI actually executes the relevant suite, including documentation-only changes when Markdown is itself a product artifact.
 - Explain unreachable paths rather than hiding them. Do not weaken assertions or CI gates, narrow measured scope, or add tests solely to reach a number. The coverage goal does not add a blanket merge threshold.
 
 ## Local Validation Commands
