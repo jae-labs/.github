@@ -170,19 +170,25 @@ class TelemetryContractTests(unittest.TestCase):
 
     def test_main_gracefully_keeps_workflow_event_when_job_fetch_fails(self) -> None:
         env = self.base_env | {"HONEYCOMB_API_KEY": "synthetic", "GH_TOKEN": "fixture"}
-        error = urllib.error.HTTPError(telemetry.GITHUB_API_BASE, 403, "denied", {}, None)
-        with (
-            patch.dict(os.environ, env, clear=True),
-            patch.object(telemetry, "fetch_run_jobs", side_effect=error) as fetch,
-            patch.object(telemetry, "send_honeycomb_batch") as send,
-            contextlib.redirect_stdout(io.StringIO()) as stdout,
-            contextlib.redirect_stderr(io.StringIO()) as stderr,
-        ):
-            self.assertEqual(telemetry.main(), 0)
-        fetch.assert_called_once_with("jae-labs/tools", "123456789", "1", "fixture")
-        send.assert_called_once_with("synthetic", [telemetry.build_workflow_event(env)])
-        self.assertIn("HTTP 403", stderr.getvalue())
-        self.assertIn("Published 1", stdout.getvalue())
+        failures = (
+            (urllib.error.HTTPError(telemetry.GITHUB_API_BASE, 403, "denied", {}, None), "HTTP 403"),
+            (urllib.error.URLError("fixture network detail"), "network error"),
+        )
+        for error, diagnostic in failures:
+            with (
+                self.subTest(diagnostic=diagnostic),
+                patch.dict(os.environ, env, clear=True),
+                patch.object(telemetry, "fetch_run_jobs", side_effect=error) as fetch,
+                patch.object(telemetry, "send_honeycomb_batch") as send,
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+                contextlib.redirect_stderr(io.StringIO()) as stderr,
+            ):
+                self.assertEqual(telemetry.main(), 0)
+                fetch.assert_called_once_with("jae-labs/tools", "123456789", "1", "fixture")
+                send.assert_called_once_with("synthetic", [telemetry.build_workflow_event(env)])
+                self.assertIn(diagnostic, stderr.getvalue())
+                self.assertNotIn("fixture network detail", stderr.getvalue())
+                self.assertIn("Published 1", stdout.getvalue())
 
     def test_main_emits_non_ci_workflow_job_events(self) -> None:
         job = {"id": 42, "status": "completed", "conclusion": "success",
