@@ -11,6 +11,10 @@ on:
         description: Makefile target to run for project checks.
         type: string
         default: ci
+      golangci-lint-version:
+        description: Exact GolangCI-Lint version. Empty disables this optional lint step.
+        type: string
+        default: ''
       govulncheck:
         description: Run govulncheck on pull requests.
         type: boolean
@@ -84,6 +88,13 @@ jobs:
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache: true
+
+      - name: Run Go lint
+        if: inputs.golangci-lint-version != ''
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
+        with:
+          version: ${{ inputs.golangci-lint-version }}
+          args: --timeout=5m
 
       - name: Run Make target
         shell: bash
