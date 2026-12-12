@@ -17,7 +17,7 @@ INTEL_DIGEST = 'b' * 64
 
 
 class HomebrewSmokeTests(unittest.TestCase):
-    def run_smoke(self, uname, version_output='flashcards version fixture-version'):
+    def run_smoke(self, uname, version_output='flashcards version fixture-version', version_status=0):
         source = WORKFLOW.read_text(encoding='utf-8')
         smoke_step = source.split('      - name: Smoke-test the verified Flashcards package\n', 1)[1]
         script = textwrap.dedent(smoke_step.split('        run: |\n', 1)[1].split('\n      - ', 1)[0])
@@ -52,6 +52,7 @@ set -eu
 printf 'flashcards %s\\n' "$*" >> "$FIXTURE_ROOT/calls"
 [ "$#" -eq 1 ] && [ "$1" = "--version" ] || exit 99
 printf '%s\\n' "$FIXTURE_VERSION_OUTPUT"
+exit "$FIXTURE_VERSION_STATUS"
 """,
             }
             for path, content in stubs.items():
@@ -70,6 +71,7 @@ printf '%s\\n' "$FIXTURE_VERSION_OUTPUT"
                     'FIXTURE_ROOT': str(root),
                     'FIXTURE_ARCH': uname,
                     'FIXTURE_VERSION_OUTPUT': version_output,
+                    'FIXTURE_VERSION_STATUS': str(version_status),
                 },
                 text=True,
                 capture_output=True,
@@ -104,3 +106,9 @@ printf '%s\\n' "$FIXTURE_VERSION_OUTPUT"
         self.assertEqual(calls[-1], 'flashcards --version')
         self.assertEqual(result.returncode, 1)
         self.assertIn('Installed Flashcards did not report a version', result.stdout)
+
+    def test_failed_binary_with_valid_version_output_fails_smoke(self):
+        result, _, calls = self.run_smoke('arm64', version_status=23)
+        self.assertEqual(calls[-1], 'flashcards --version')
+        self.assertEqual(result.returncode, 23)
+        self.assertNotIn('flashcards version fixture-version', result.stdout)
