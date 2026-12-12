@@ -88,6 +88,40 @@ class TerraformPlanSummaryTests(unittest.TestCase):
         self.assertNotIn("192.0.2.21", md)
         self.assertNotIn("192.0.2.22", md)
 
+    def test_move_with_update_reports_both_without_marking_it_destructive(self):
+        plan = make_plan(resource_changes=[
+            managed("terraform_data.new_name", ["update"]) | {
+                "previous_address": "terraform_data.old_name",
+            },
+        ])
+        md, counts = self.mod.summarize_plan("github", plan)
+        self.assertEqual(counts["move"], 1)
+        self.assertEqual(counts["update"], 1)
+        self.assertEqual(counts["delete"], 0)
+        self.assertEqual(counts["replace"], 0)
+        self.assertIn("| `move state` | `terraform_data.old_name → terraform_data.new_name` |", md)
+        self.assertIn("| `~ update` | `terraform_data.new_name` |", md)
+        self.assertNotIn("[!WARNING]", md)
+
+    def test_cli_reports_a_state_only_move_instead_of_no_changes(self):
+        plan_path = self.directory / "plan.json"
+        summary_path = self.directory / "summary.md"
+        plan_path.write_text(json.dumps(make_plan(resource_changes=[
+            managed("terraform_data.new_name", ["no-op"]) | {
+                "previous_address": "terraform_data.old_name",
+            },
+        ])), encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, "-I", str(self.script), "github", str(plan_path), str(summary_path)],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("Terraform state moves (github): 1", proc.stdout)
+        markdown = summary_path.read_text(encoding="utf-8")
+        self.assertIn("State moves planned: **1**.", markdown)
+        self.assertIn("| `move state` | `terraform_data.old_name → terraform_data.new_name` |", markdown)
+        self.assertNotIn("No infrastructure changes planned.", markdown)
+        self.assertNotIn("[!WARNING]", markdown)
+
     def test_incomplete_or_errored_plan_raises(self):
         with self.assertRaises(ValueError):
             self.mod.summarize_plan("github", make_plan(complete=False))

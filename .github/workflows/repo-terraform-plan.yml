@@ -287,7 +287,7 @@ jobs:
               ):
                   raise ValueError("incomplete or unsupported plan")
 
-              counts = Counter(create=0, update=0, replace=0, delete=0, other=0, drift=0)
+              counts = Counter(create=0, update=0, replace=0, delete=0, move=0, other=0, drift=0)
               rows = []
 
               for entry in plan.get("resource_changes", []):
@@ -296,6 +296,10 @@ jobs:
                   address = entry.get("address")
                   if not isinstance(address, str) or not address:
                       raise ValueError("missing resource address")
+                  previous_address = entry.get("previous_address")
+                  if isinstance(previous_address, str) and previous_address and previous_address != address:
+                      counts["move"] += 1
+                      rows.append(("move state", f"{previous_address} → {address}"))
                   change = entry.get("change", {})
                   bucket, label = classify_actions(change.get("actions"))
                   if bucket == "no-op":
@@ -323,6 +327,8 @@ jobs:
                   headline += f" ({counts['drift']} drifted outside Terraform)"
 
               lines = [f"## Terraform Plan — `{module}`", "", headline, ""]
+              if counts["move"] > 0:
+                  lines.extend([f"State moves planned: **{counts['move']}**.", ""])
               if counts["delete"] > 0 or counts["replace"] > 0:
                   lines.extend([
                       "> [!WARNING]",
@@ -355,6 +361,8 @@ jobs:
                   f"{counts['replace']} to replace, {counts['delete']} to destroy "
                   f"(drift: {counts['drift']})"
               )
+              if counts["move"] > 0:
+                  print(f"Terraform state moves ({module}): {counts['move']}")
               return 0
 
 
