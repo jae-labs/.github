@@ -68,12 +68,17 @@ Managed in `jae-labs/terraform/honeycomb/` (2 boards, 2 SLOs). Do not rename or 
 - **Update a workflow here**: Changes to `@main` take effect immediately for all callers. Keep backwards compatibility or migrate callers in a 2-wave PR sequence.
 - **Delete a workflow here**: Search the org (`gh search code`) to confirm zero callers before removing.
 
-## Local Validation Commands
+## Testing
 
 - Keep tests aligned with behavior changes. Add tests for new behavior, update tests when behavior changes, and remove tests for deleted behavior while keeping coverage for behavior that remains. For bug fixes, show the regression test failing before the fix when practical.
-- Use the smallest test that exercises the behavior. Add focused integration tests at real boundaries, and reserve end-to-end tests for a few critical user journeys. Assert observable outcomes, not implementation details.
-- Keep tests isolated and deterministic. Use synthetic fixtures, control time when it matters, and mock external I/O when it is not the boundary under test.
-- Use coverage to find untested behavior. Do not remove assertions, narrow measured scope, hide unreachable code, or weaken CI gates to meet a coverage target. Run the relevant tests before submitting changes.
+- Use the smallest test that proves the behavior. Use real boundaries in focused integration tests and reserve end-to-end tests for critical user journeys. Assert observable outcomes, including relevant failure and recovery cases.
+- Keep tests isolated and deterministic. Use synthetic fixtures, control time when needed, and replace external I/O when it is not the boundary under test. Wait for observable conditions rather than fixed sleeps.
+- Aim for 100% meaningful coverage and report line and branch coverage separately where available. Coverage shows execution, not assertion strength. Use targeted mutation when helpful to verify that an assertion detects a broken rule.
+- Explain unreachable paths rather than hiding them. Do not weaken assertions or CI gates, narrow measured scope, or add tests solely to reach a number. The coverage goal does not add a blanket merge threshold.
+
+## Local Validation Commands
+
+Run the relevant checks before submitting changes.
 
 ```bash
 actionlint -ignore '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
