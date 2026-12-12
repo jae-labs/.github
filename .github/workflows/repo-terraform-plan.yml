@@ -93,7 +93,7 @@ jobs:
               sys.exit(0)
 
           files = [f for f in subprocess.check_output(
-              ["git", "diff", "--name-only", f"{base_sha}...HEAD"], text=True
+              ["git", "diff", "--name-only", "--no-renames", f"{base_sha}...HEAD"], text=True
           ).splitlines() if f]
 
           changed = [m for m in all_mods if any(f == m or f.startswith(f"{m}/") for f in files)]

@@ -56,7 +56,7 @@ jobs:
               sys.exit(0)
 
           files = [f for f in subprocess.check_output(
-              ["git", "diff", "--name-only", f"{base_sha}...HEAD"], text=True
+              ["git", "diff", "--name-only", "--no-renames", f"{base_sha}...HEAD"], text=True
           ).splitlines() if f]
 
           shared_tf = re.compile(r"^(\.terraform-version|\.tflint\.hcl|Makefile|\.github/workflows/ci\.yml|scripts/.*)$")
