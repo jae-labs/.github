@@ -36,6 +36,8 @@ POS_INT_RE = re.compile(r"^[1-9][0-9]*$")
 def parse_iso8601(ts: str) -> dt.datetime:
     if not ts:
         raise ValueError("empty timestamp")
+    if not isinstance(ts, str):
+        raise ValueError("timestamp must be a string")
     return dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
 
 
@@ -131,8 +133,13 @@ def build_job_events(
         completed_raw = job.get("completed_at")
         if not started_raw or not completed_raw:
             continue
-        start = parse_iso8601(started_raw)
-        end = parse_iso8601(completed_raw)
+        try:
+            start = parse_iso8601(started_raw)
+            end = parse_iso8601(completed_raw)
+        except ValueError:
+            continue
+        if start.tzinfo is None or end.tzinfo is None or end < start:
+            continue
         duration_ms = max(1, int((end - start).total_seconds() * 1000))
 
         job_id = str(job.get("id", ""))

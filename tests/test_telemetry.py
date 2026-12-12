@@ -101,7 +101,7 @@ class TelemetryContractTests(unittest.TestCase):
             "created_at": "invalid", "started_at": "2026-12-08T20:01:00Z",
             "completed_at": "2026-12-08T20:02:00Z", "labels": ["macos-15"],
         }
-        for timestamp in ("invalid", "2026-12-08T20:02:00Z", "", None):
+        for timestamp in ("invalid", 123, "2026-12-08T20:02:00Z", "", None):
             job["created_at"] = timestamp
             events = telemetry.build_job_events(self.base_env, [job])
             self.assertEqual(len(events), 1)
@@ -189,6 +189,39 @@ class TelemetryContractTests(unittest.TestCase):
                 self.assertIn(diagnostic, stderr.getvalue())
                 self.assertNotIn("fixture network detail", stderr.getvalue())
                 self.assertIn("Published 1", stdout.getvalue())
+
+    def test_main_keeps_valid_telemetry_when_a_job_has_invalid_timing(self) -> None:
+        env = self.base_env | {"HONEYCOMB_API_KEY": "synthetic", "GH_TOKEN": "fixture"}
+        job = {
+            "id": 42, "name": "Valid job", "status": "completed", "conclusion": "success",
+            "started_at": "2026-12-08T20:01:00Z", "completed_at": "2026-12-08T20:01:15Z",
+            "created_at": "2026-12-08T20:00:30Z",
+        }
+        for field, invalid in (
+            ("started_at", "invalid"),
+            ("completed_at", 42),
+            ("completed_at", "2026-12-08T20:01:15"),
+            ("completed_at", "2026-12-08T20:00:59Z"),
+        ):
+            malformed = job | {"id": 99, "name": "Ignored job", field: invalid}
+            with (
+                self.subTest(field=field, invalid=invalid),
+                patch.dict(os.environ, env, clear=True),
+                patch.object(telemetry, "fetch_run_jobs", return_value=[malformed, job]),
+                patch.object(telemetry, "send_honeycomb_batch") as send,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(telemetry.main(), 0)
+                send.assert_called_once()
+                key, events = send.call_args.args
+                self.assertEqual(key, "synthetic")
+                workflow, valid_job = [event["data"] for event in events]
+                self.assertEqual(workflow["ci.signal"], "workflow")
+                self.assertEqual(workflow["ci.workflow.elapsed_ms"], 150000)
+                self.assertEqual(valid_job["ci.signal"], "job")
+                self.assertEqual(valid_job["github.job"], "Valid job")
+                self.assertEqual(valid_job["duration_ms"], 15000)
+                self.assertEqual(valid_job["ci.job.created_to_started_ms"], 30000)
 
     def test_main_emits_non_ci_workflow_job_events(self) -> None:
         job = {"id": 42, "status": "completed", "conclusion": "success",
