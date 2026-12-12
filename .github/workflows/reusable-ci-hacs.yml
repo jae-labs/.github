@@ -97,7 +97,32 @@ jobs:
           mkdir -p coverage
           python -m coverage lcov -o coverage/lcov.info
           grep -q '^SF:custom_components/' coverage/lcov.info
-          python -m coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage json -o coverage/coverage.json
+
+      - name: Summarize line and branch coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - >> "$GITHUB_STEP_SUMMARY" <<'PYTHON'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("coverage/coverage.json").read_text())
+
+          def percentage(covered, total):
+              return f"{covered / total:.1%}" if total else "N/A"
+
+          def row(name, summary):
+              lines = percentage(summary["covered_lines"], summary["num_statements"])
+              branches = percentage(summary["covered_branches"], summary["num_branches"])
+              print(f"| {name} | {lines} | {branches} |")
+
+          print("| File | Line coverage | Branch coverage |")
+          print("| --- | ---: | ---: |")
+          for path, file in sorted(report["files"].items()):
+              row(path.replace("|", r"\|"), file["summary"])
+          row("**Total**", report["totals"])
+          PYTHON
 
       - name: Run Ruff
         shell: bash
