@@ -47,12 +47,16 @@ jobs:
             *) echo "Unsupported package manager" >&2; exit 1 ;;
           esac
 
-      - name: Install Chromium
-        run: ./node_modules/.bin/playwright install --with-deps chromium
-
-      - name: Install WebKit
-        if: inputs.webkit-smoke
-        run: ./node_modules/.bin/playwright install --with-deps webkit
+      - name: Install browsers
+        shell: bash
+        env:
+          WEBKIT_SMOKE: ${{ inputs.webkit-smoke }}
+        run: |
+          browsers=(chromium)
+          if [[ "$WEBKIT_SMOKE" == true ]]; then
+            browsers+=(webkit)
+          fi
+          ./node_modules/.bin/playwright install --with-deps "${browsers[@]}"
 
       - name: Run browser tests
         id: run-browser-tests

@@ -61,14 +61,78 @@ def verify_browser_workflow
   end
 
   steps = job.fetch('steps')
-  chromium, webkit, suite, diagnostics = steps.last(4)
-  unless chromium['run'] == './node_modules/.bin/playwright install --with-deps chromium' &&
-      [chromium, suite].none? { |step| step.key?('if') || step.key?('continue-on-error') }
+  install, suite, diagnostics = steps.last(3)
+  unless [install, suite].none? { |step| step.key?('if') || step.key?('continue-on-error') }
     abort "#{name}: Chromium installation and the full browser suite must remain mandatory"
   end
-  unless webkit['run'] == './node_modules/.bin/playwright install --with-deps webkit' &&
-      webkit['if'] == 'inputs.webkit-smoke' && !webkit.key?('continue-on-error')
-    abort "#{name}: WebKit installation must happen only for an opt-in and fail normally"
+  expression = '  invocation = <<~BASH
+    if [[ "$WEBKIT_SMOKE" == true ]]; then
+      export PLAYWRIGHT_WEBKIT_SMOKE=true
+    fi
+    "$PACKAGE_MANAGER" run test:browser
+  BASH
+  expression = '
+end
+
+verify_browser_workflow
+
+security = load_workflow('reusable-ci-security.yml')
+verify_gate(security, 'reusable-ci-security.yml', 'Security Gate')
+
+profiles = Dir.glob(File.join(WORKFLOWS_DIR, 'reusable-ci-*.yml')).map { |p| File.basename(p) }.sort
+abort 'Expected reusable-ci-*.yml profiles' if profiles.size < 2
+
+profiles.each do |name|
+  next if %w[reusable-ci-security.yml reusable-ci-browser.yml].include?(name)
+
+  wf = load_workflow(name)
+  verify_gate(wf, name, 'CI Gate')
+  sec_jobs = wf.fetch('jobs').values.select { |j| j['uses'] == './.github/workflows/reusable-ci-security.yml' }
+  abort "#{name}: must call reusable-ci-security.yml on pull_request" unless sec_jobs.size == 1 && sec_jobs.first['if'].to_s.include?('pull_request')
+end
+
+puts "Workflow contract checks passed (#{profiles.size} reusable-ci profiles)."
+ + '{{ inputs.webkit-smoke }}'
+  unless suite['shell'] == 'bash' && suite.fetch('env')['WEBKIT_SMOKE'] == expression && suite['run'] == invocation
+    abort "#{name}: must run the same browser command and only enable WebKit for opting-in callers"
+  end
+
+  artifact = diagnostics.fetch('with')
+  unless diagnostics['if'] == "failure() && inputs.webkit-smoke && steps.#{suite.fetch('id')}.outcome == 'failure'" &&
+      diagnostics.fetch('uses').match?(/\Aactions\/upload-artifact@[0-9a-f]{40}\z/) &&
+      artifact['path'] == 'test-results/' && artifact['retention-days'] == 3
+    abort "#{name}: failure diagnostics must be opt-in only, scoped, short-lived, and SHA-pinned"
+  end
+end
+
+verify_browser_workflow
+
+security = load_workflow('reusable-ci-security.yml')
+verify_gate(security, 'reusable-ci-security.yml', 'Security Gate')
+
+profiles = Dir.glob(File.join(WORKFLOWS_DIR, 'reusable-ci-*.yml')).map { |p| File.basename(p) }.sort
+abort 'Expected reusable-ci-*.yml profiles' if profiles.size < 2
+
+profiles.each do |name|
+  next if %w[reusable-ci-security.yml reusable-ci-browser.yml].include?(name)
+
+  wf = load_workflow(name)
+  verify_gate(wf, name, 'CI Gate')
+  sec_jobs = wf.fetch('jobs').values.select { |j| j['uses'] == './.github/workflows/reusable-ci-security.yml' }
+  abort "#{name}: must call reusable-ci-security.yml on pull_request" unless sec_jobs.size == 1 && sec_jobs.first['if'].to_s.include?('pull_request')
+end
+
+puts "Workflow contract checks passed (#{profiles.size} reusable-ci profiles)."
+ + '{{ inputs.webkit-smoke }}'
+  installation = <<~BASH
+    browsers=(chromium)
+    if [[ "$WEBKIT_SMOKE" == true ]]; then
+      browsers+=(webkit)
+    fi
+    ./node_modules/.bin/playwright install --with-deps "${browsers[@]}"
+  BASH
+  unless install['shell'] == 'bash' && install.fetch('env')['WEBKIT_SMOKE'] == expression && install['run'] == installation
+    abort "#{name}: must install locked Chromium and add WebKit only on opt-in"
   end
 
   invocation = <<~BASH
