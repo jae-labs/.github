@@ -272,11 +272,16 @@ def main() -> int:
                 gh_token,
             )
             events.extend(build_job_events(env, jobs))
-        except urllib.error.HTTPError as err:
-            # Allow graceful degradation while callers migrate to actions: read
+        except urllib.error.URLError as err:
+            # Preserve the workflow SLO event when job diagnostics are unavailable.
+            reason = (
+                f"HTTP {err.code}"
+                if isinstance(err, urllib.error.HTTPError)
+                else "network error"
+            )
             print(
-                f"Warning: could not fetch jobs from GitHub API (HTTP {err.code}); "
-                "emitting workflow event only.",
+                f"Warning: could not fetch jobs from GitHub API ({reason}); "
+                "continuing without job events.",
                 file=sys.stderr,
             )
 
