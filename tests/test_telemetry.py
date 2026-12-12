@@ -223,6 +223,31 @@ class TelemetryContractTests(unittest.TestCase):
                 self.assertEqual(valid_job["duration_ms"], 15000)
                 self.assertEqual(valid_job["ci.job.created_to_started_ms"], 30000)
 
+    def test_main_does_not_report_publishing_incompletely_acknowledged_events(self) -> None:
+        env = self.base_env | {"HONEYCOMB_API_KEY": "synthetic", "GH_TOKEN": "fixture"}
+        job = {
+            "id": 42, "status": "completed", "conclusion": "success",
+            "started_at": "2026-12-08T20:01:00Z", "completed_at": "2026-12-08T20:01:15Z",
+        }
+        accepted = {"status": 202}
+        for response in (
+            None, {"status": 202}, [], [accepted], [accepted, accepted, accepted],
+            [accepted, {}], [accepted, None], [accepted, {"status": "202"}],
+            [accepted, {"status": True}], [accepted, {"status": 0}],
+        ):
+            with (
+                self.subTest(response=response),
+                patch.dict(os.environ, env, clear=True),
+                patch.object(telemetry, "fetch_run_jobs", return_value=[job]),
+                patch.object(telemetry, "http_request_json", return_value=response) as request,
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "^Honeycomb batch acknowledgement"):
+                    telemetry.main()
+                request.assert_called_once()
+                self.assertEqual(len(json.loads(request.call_args.kwargs["body"])), 2)
+                self.assertNotIn("Published", stdout.getvalue())
+
     def test_main_emits_non_ci_workflow_job_events(self) -> None:
         job = {"id": 42, "status": "completed", "conclusion": "success",
                "started_at": "2026-12-08T20:00:00Z", "completed_at": "2026-12-08T20:01:00Z"}
