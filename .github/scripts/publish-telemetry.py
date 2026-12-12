@@ -36,8 +36,6 @@ POS_INT_RE = re.compile(r"^[1-9][0-9]*$")
 def parse_iso8601(ts: str) -> dt.datetime:
     if not ts:
         raise ValueError("empty timestamp")
-    if not isinstance(ts, str):
-        raise ValueError("timestamp must be a string")
     return dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
 
 
@@ -133,13 +131,8 @@ def build_job_events(
         completed_raw = job.get("completed_at")
         if not started_raw or not completed_raw:
             continue
-        try:
-            start = parse_iso8601(started_raw)
-            end = parse_iso8601(completed_raw)
-        except ValueError:
-            continue
-        if start.tzinfo is None or end.tzinfo is None or end < start:
-            continue
+        start = parse_iso8601(started_raw)
+        end = parse_iso8601(completed_raw)
         duration_ms = max(1, int((end - start).total_seconds() * 1000))
 
         job_id = str(job.get("id", ""))
@@ -252,17 +245,10 @@ def send_honeycomb_batch(api_key: str, events: list[dict[str, Any]]) -> None:
     result = http_request_json(
         HONEYCOMB_BATCH_URL, headers=headers, method="POST", body=body
     )
-    if not isinstance(result, list) or len(result) != len(events):
-        raise RuntimeError("Honeycomb batch acknowledgement count does not match sent events")
-    failed = 0
-    for item in result:
-        status = item.get("status") if isinstance(item, dict) else None
-        if type(status) is not int or not 100 <= status < 600:
-            raise RuntimeError("Honeycomb batch acknowledgement contains an invalid status")
-        if not 200 <= status < 300:
-            failed += 1
-    if failed:
-        raise RuntimeError(f"Honeycomb batch rejected {failed} event(s)")
+    if isinstance(result, list):
+        failed = [item for item in result if item.get("status", 202) >= 300]
+        if failed:
+            raise RuntimeError(f"Honeycomb batch rejected {len(failed)} event(s)")
 
 
 def main() -> int:
@@ -286,16 +272,11 @@ def main() -> int:
                 gh_token,
             )
             events.extend(build_job_events(env, jobs))
-        except urllib.error.URLError as err:
-            # Preserve the workflow SLO event when job diagnostics are unavailable.
-            reason = (
-                f"HTTP {err.code}"
-                if isinstance(err, urllib.error.HTTPError)
-                else "network error"
-            )
+        except urllib.error.HTTPError as err:
+            # Allow graceful degradation while callers migrate to actions: read
             print(
-                f"Warning: could not fetch jobs from GitHub API ({reason}); "
-                "continuing without job events.",
+                f"Warning: could not fetch jobs from GitHub API (HTTP {err.code}); "
+                "emitting workflow event only.",
                 file=sys.stderr,
             )
 

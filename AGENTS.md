@@ -68,7 +68,7 @@ Every consumer repository in `jae-labs` should maintain:
 Managed in `jae-labs/terraform/honeycomb/` (2 boards, 2 SLOs). Do not rename or drop these fields without updating Terraform:
 
 - **Workflow SLOs (`CI Success`, `CI Speed` ≤ 10m) & `CI Reliability` board:** `ci.signal="workflow"`, `ci.workflow.result` (`success`|`failure`|`timed_out`), `ci.workflow.elapsed_ms` (integer ≥ 0), `ci.workflow.name="CI"`.
-- **`CI job diagnostics` board:** root spans (`trace.parent_id` absent), `ci.signal="job"`, `job.status`, `duration_ms` (> 0), `github.repository`, `github.workflow`, `github.job`, `branch` (`refs/heads/<branch>`), `runner.os` (`Linux`|`macOS`|`Windows`). Jobs without a valid start and end are omitted without dropping other events.
+- **`CI job diagnostics` board:** root spans (`trace.parent_id` absent), `ci.signal="job"`, `job.status`, `duration_ms` (> 0), `github.repository`, `github.workflow`, `github.job`, `branch` (`refs/heads/<branch>`), `runner.os` (`Linux`|`macOS`|`Windows`).
 
 ## CRUD Guidelines
 
