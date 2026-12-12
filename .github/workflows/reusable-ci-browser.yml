@@ -7,6 +7,10 @@ on:
         description: Package manager that owns the committed lockfile (npm or pnpm).
         type: string
         required: true
+      webkit-smoke:
+        description: Run the caller's opt-in Playwright WebKit smoke alongside Chromium.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,7 +50,27 @@ jobs:
       - name: Install Chromium
         run: ./node_modules/.bin/playwright install --with-deps chromium
 
+      - name: Install WebKit
+        if: inputs.webkit-smoke
+        run: ./node_modules/.bin/playwright install --with-deps webkit
+
       - name: Run browser tests
+        id: run-browser-tests
+        shell: bash
         env:
           PACKAGE_MANAGER: ${{ inputs.package-manager }}
-        run: '"$PACKAGE_MANAGER" run test:browser'
+          WEBKIT_SMOKE: ${{ inputs.webkit-smoke }}
+        run: |
+          if [[ "$WEBKIT_SMOKE" == true ]]; then
+            export PLAYWRIGHT_WEBKIT_SMOKE=true
+          fi
+          "$PACKAGE_MANAGER" run test:browser
+
+      - name: Upload browser failure diagnostics
+        if: failure() && inputs.webkit-smoke && steps.run-browser-tests.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: browser-smoke-failure
+          path: test-results/
+          retention-days: 3
+          if-no-files-found: ignore
