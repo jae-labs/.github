@@ -27,9 +27,23 @@ def verify_gate(workflow, filename, expected_name)
   step = gate.fetch('steps').find { |s| s['uses'].to_s.start_with?('jae-labs/.github/.github/actions/ci-gate-results@') }
   abort "#{filename}: gate must call ci-gate-results" unless step
 
-  exp_keys = JSON.parse(step.fetch('with').fetch('expected')).keys.sort
-  act_keys = JSON.parse(step.fetch('with').fetch('actual')).keys.sort
-  abort "#{filename}: gate expected/actual keys mismatch needs" unless exp_keys == needs.sort && act_keys == needs.sort
+  expected = JSON.parse(step.fetch('with').fetch('expected'))
+  actual = JSON.parse(step.fetch('with').fetch('actual'))
+  abort "#{filename}: gate expected/actual keys mismatch needs" unless expected.keys.sort == needs.sort && actual.keys.sort == needs.sort
+
+  needs.each do |id|
+    projection = '$' + "{{ needs.#{id}.result }}"
+    abort "#{filename}: gate must read #{id}'s own result" unless actual.fetch(id) == projection
+
+    condition = jobs.fetch(id)['if']
+    status = if condition.nil?
+               'success'
+             else
+               expression = condition.to_s.sub(/\A\$\{\{\s*/, '').sub(/\s*\}\}\z/, '').strip
+               '$' + "{{ #{expression} && 'success' || 'skipped' }}"
+             end
+    abort "#{filename}: gate expectation for #{id} must match its job condition" unless expected.fetch(id) == status
+  end
 end
 
 def verify_browser_workflow
