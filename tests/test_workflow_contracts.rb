@@ -54,15 +54,44 @@ def verify_browser_workflow
   abort "#{name}: expected one dedicated job" unless jobs.keys == ['browser-tests']
   job = jobs.fetch('browser-tests')
   abort "#{name}: browser tests must not be skipped" if job.key?('if') || job.key?('continue-on-error')
+  trigger = (workflow['on'] || workflow[true]).fetch('workflow_call')
+  input = trigger.fetch('inputs').fetch('webkit-smoke')
+  unless input['type'] == 'boolean' && input['default'] == false && input['required'] != true
+    abort "#{name}: WebKit must remain a default-off opt-in"
+  end
+
   steps = job.fetch('steps')
-  expected = [
-    './node_modules/.bin/playwright install --with-deps chromium',
-    '"$PACKAGE_MANAGER" run test:browser'
-  ]
-  required = steps.last(2)
-  unless required.map { |step| step.fetch('run') } == expected &&
-      required.none? { |step| step.key?('if') || step.key?('continue-on-error') }
-    abort "#{name}: must install locked Chromium and run test:browser unconditionally"
+  install, suite, diagnostics = steps.last(3)
+  unless [install, suite].none? { |step| step.key?('if') || step.key?('continue-on-error') }
+    abort "#{name}: Chromium installation and the full browser suite must remain mandatory"
+  end
+  expression = '$' + '{{ inputs.webkit-smoke }}'
+  installation = <<~BASH
+    browsers=(chromium)
+    if [[ "$WEBKIT_SMOKE" == true ]]; then
+      browsers+=(webkit)
+    fi
+    ./node_modules/.bin/playwright install --with-deps "${browsers[@]}"
+  BASH
+  unless install['shell'] == 'bash' && install.fetch('env')['WEBKIT_SMOKE'] == expression && install['run'] == installation
+    abort "#{name}: must install locked Chromium and add WebKit only on opt-in"
+  end
+
+  invocation = <<~BASH
+    if [[ "$WEBKIT_SMOKE" == true ]]; then
+      export PLAYWRIGHT_WEBKIT_SMOKE=true
+    fi
+    "$PACKAGE_MANAGER" run test:browser
+  BASH
+  unless suite['shell'] == 'bash' && suite.fetch('env')['WEBKIT_SMOKE'] == expression && suite['run'] == invocation
+    abort "#{name}: must run the same browser command and only enable WebKit for opting-in callers"
+  end
+
+  artifact = diagnostics.fetch('with')
+  unless diagnostics['if'] == "failure() && inputs.webkit-smoke && steps.#{suite.fetch('id')}.outcome == 'failure'" &&
+      diagnostics.fetch('uses').match?(/\Aactions\/upload-artifact@[0-9a-f]{40}\z/) &&
+      artifact['path'] == 'test-results/' && artifact['retention-days'] == 3
+    abort "#{name}: failure diagnostics must be opt-in only, scoped, short-lived, and SHA-pinned"
   end
 end
 
