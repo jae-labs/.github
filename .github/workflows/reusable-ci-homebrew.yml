@@ -136,9 +136,13 @@ jobs:
           PY
 
   formula-audit:
-    name: Homebrew formula audit
+    name: ${{ matrix.macos == 'macos-15' && 'Homebrew formula audit' || 'Homebrew Intel smoke' }}
     needs: checks
-    runs-on: macos-15
+    runs-on: ${{ matrix.macos }}
+    strategy:
+      fail-fast: false
+      matrix:
+        macos: ${{ fromJSON(needs.checks.outputs.verified-smoke == 'not-applicable' && '["macos-15"]' || '["macos-15","macos-15-intel"]') }}
     timeout-minutes: 10
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -195,10 +199,12 @@ jobs:
           printf '%s\n' "$version_output"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: matrix.macos == 'macos-15'
         with:
           persist-credentials: false
 
       - name: Audit formulae from this checkout
+        if: matrix.macos == 'macos-15'
         shell: bash
         run: |
           set -euo pipefail

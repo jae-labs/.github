@@ -114,6 +114,54 @@ class FlashcardsSignerPolicyTests(unittest.TestCase):
                 self.assertEqual(output, "verified-smoke=not-applicable\n")
                 self.assertEqual(reads, expected_reads)
 
+    def test_native_selection_rejects_bad_metadata_and_matches_architecture(self):
+        selector = local_section(
+            self.verify_workflow,
+            '          if [[ "$VERIFIED_RELEASE" == not-applicable ]]',
+            '          cd "$(mktemp',
+        )
+        expected_lines = [
+            'if [[ "$VERIFIED_RELEASE" == not-applicable ]]; then',
+            '  echo "No changed, attested stable Flashcards asset to install."',
+            '  exit 0',
+            'fi',
+            r'if [[ ! "$VERIFIED_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+:[0-9a-f]{64}:[0-9a-f]{64}$ ]]; then',
+            '  echo "::error::Missing or invalid verified Flashcards metadata"',
+            '  exit 1',
+            'fi',
+            'IFS=: read -r tag arm64 amd64 <<< "$VERIFIED_RELEASE"',
+            'case "$(uname -m)" in',
+            '  arm64) arch=arm64; digest=$arm64 ;;',
+            '  x86_64) arch=amd64; digest=$amd64 ;;',
+            '  *) echo "::error::Unsupported macOS runner architecture"; exit 1 ;;',
+            'esac',
+        ]
+        # Only run the allowlisted validation/selection prefix: no brew or network steps.
+        self.assertEqual(selector.strip().splitlines(), expected_lines)
+        script = 'uname() { printf "%s\\n" "$QA_ARCH"; }\n' + selector
+        script += '\nprintf "%s\\n" "$tag" "$arch" "$digest"\n'
+        release = f"v0.0.58:{'b' * 64}:{'c' * 64}"
+
+        for metadata, architecture, status, expected in (
+            ("not-applicable", "arm64", 0, "No changed, attested stable Flashcards asset to install.\n"),
+            ("", "x86_64", 1, "::error::Missing or invalid verified Flashcards metadata\n"),
+            ("invalid", "x86_64", 1, "::error::Missing or invalid verified Flashcards metadata\n"),
+            (release, "arm64", 0, f"v0.0.58\narm64\n{'b' * 64}\n"),
+            (release, "x86_64", 0, f"v0.0.58\namd64\n{'c' * 64}\n"),
+            (release, "unsupported", 1, "::error::Unsupported macOS runner architecture\n"),
+        ):
+            with self.subTest(metadata=metadata, architecture=architecture):
+                result = subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-euo", "pipefail", "-c", script],
+                    env={"PATH": os.defpath, "VERIFIED_RELEASE": metadata, "QA_ARCH": architecture},
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(result.stdout, expected)
+
     def test_smoke_cannot_ignore_an_invalid_pull_request_base(self):
         with self.assertRaisesRegex(SystemExit, "Missing pull request base"):
             self.verified_smoke("v0.0.58", "v0.0.57", base_sha="")
