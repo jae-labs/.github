@@ -1,8 +1,11 @@
+import os
 import re
+import subprocess
 import sys
 import textwrap
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 
@@ -23,6 +26,7 @@ class FlashcardsSignerPolicyTests(unittest.TestCase):
         self.verifier = local_section(verify, '          release = re.fullmatch(', '          release_url = ')
         self.producer = local_section(release, '          import re\n', '          PY\n')
         self.verify_workflow = verify
+        self.smoke = local_section(verify, '          smoke = ', '          PY\n')
 
     def signer(self, tag):
         namespace = {'re': re, 'tag': tag}
@@ -63,6 +67,56 @@ class FlashcardsSignerPolicyTests(unittest.TestCase):
         self.assertIn('"--signer-workflow", signer,', self.verify_workflow)
         self.assertIn('"--source-ref", "refs/heads/main",', self.verify_workflow)
         self.assertIn('"--deny-self-hosted-runners",', self.verify_workflow)
+
+
+    def verified_smoke(self, tag, base_tag, *, event="pull_request", base_sha="a" * 40):
+        assets = [
+            (f"https://github.com/jae-labs/flashcards/releases/download/{tag}/flashcards-darwin-{arch}", '"', char * 64)
+            for arch, char in (("arm64", "b"), ("amd64", "c"))
+        ]
+        base_formula = "".join(
+            f'      url "{url.replace(f"/{tag}/", f"/{base_tag}/")}"\n      sha256 "{digest}"\n'
+            for url, _, digest in reversed(assets)
+        )
+        with TemporaryDirectory() as tmp:
+            output = Path(tmp) / "outputs"
+            with (
+                patch.dict(os.environ, {"EVENT_NAME": event, "BASE_SHA": base_sha, "GITHUB_OUTPUT": str(output)}),
+                patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=base_formula)) as read_base,
+            ):
+                exec(self.smoke, {
+                    "os": os,
+                    "re": re,
+                    "subprocess": subprocess,
+                    "Path": Path,
+                    "tag": tag,
+                    "legacy_tags": {f"v0.0.{patch}" for patch in range(1, 11)},
+                    "release_url": assets[0][0].rsplit("/", 1)[0],
+                    "assets": assets,
+                    "asset_lines": re.compile(r''' +url "([^"]+)"\n +sha256 (['"])([0-9a-f]{64})\2$''', re.M),
+                })
+            return output.read_text(), read_base.call_count
+
+    def test_smoke_metadata_identifies_verified_stable_assets_by_architecture(self):
+        output, reads = self.verified_smoke("v0.0.58", "v0.0.57")
+        self.assertEqual(output, f"verified-smoke=v0.0.58:{'b' * 64}:{'c' * 64}\n")
+        self.assertEqual(reads, 1)
+
+    def test_smoke_does_not_run_on_unchanged_legacy_or_prerelease_assets(self):
+        for tag, base_tag, event, expected_reads in (
+            ("v0.0.58", "v0.0.58", "pull_request", 1),
+            ("v0.0.10", "v0.0.9", "pull_request", 0),
+            ("v0.0.58-rc1", "v0.0.57", "pull_request", 0),
+            ("v0.0.58", "v0.0.57", "workflow_dispatch", 0),
+        ):
+            with self.subTest(tag=tag, event=event):
+                output, reads = self.verified_smoke(tag, base_tag, event=event)
+                self.assertEqual(output, "verified-smoke=not-applicable\n")
+                self.assertEqual(reads, expected_reads)
+
+    def test_smoke_cannot_ignore_an_invalid_pull_request_base(self):
+        with self.assertRaisesRegex(SystemExit, "Missing pull request base"):
+            self.verified_smoke("v0.0.58", "v0.0.57", base_sha="")
 
 
 if __name__ == '__main__':
