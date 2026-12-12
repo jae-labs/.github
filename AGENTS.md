@@ -12,15 +12,18 @@ Every repository and workflow in `jae-labs` follows six core principles:
 - **Predictability**: Pin toolchains, lockfiles, and third-party action commit SHAs. Workflows fail closed on missing checks or ambiguous inputs.
 - **Consistency**: Standardize repo layout, `README.md` structure, `Makefile` (`make ci`), `lefthook.yml`, `.gitignore`, `CODEOWNERS` (`* @jae-labs/maintainers`), `.markdownlint-cli2.yaml`, and daily grouped `dependabot.yml`.
 - **Idempotency**: Scripts, hooks, builds, and CI jobs must produce the same result when re-run without unintended side effects.
-- **Correctness**: All changes go through pull requests with passing `CI Gate` (`ci-gate-results@main`) and strict branch protection; never bypass checks.
-- **Simplicity**: Avoid unnecessary abstractions, inline workflow boilerplate, comments in workflow YAML files, and extra `docs/` directories (keep `docs/` only in complex multi-service projects like `jobpulse`).
+- **Correctness**: All changes go through pull requests with a passing `CI Gate`; never bypass branch protections.
+- **Simplicity**: Avoid unnecessary abstractions, dead code, inline workflow boilerplate, comments in workflow YAML files, and extra `docs/` directories (keep `docs/` only in complex multi-service projects like `jobpulse`).
 
 ## Architecture & Conventions
 
+### CI and Security
+
 1. **Ecosystem-first CI, `Makefile` for repo-unique logic**: Shared `reusable-ci-<ecosystem>.yml` workflows handle toolchain setup, caching, path-filtered change detection, security gating, and `CI Gate`. Repo-specific build/lint/test commands live in each repo's `Makefile` (`make ci`).
 2. **Zero inline telemetry boilerplate**: `reusable-ops-telemetry.yml` runs on `workflow_run: completed` (no PR code checkout) and publishes workflow SLO events (`ci.signal=workflow`) and per-job diagnostic root spans (`ci.signal=job`) to Honeycomb (`gha-builds`).
-3. **Fail-closed & least-privilege**: Top-level `permissions: {}`, scoped per-job permissions, SHA-pinned third-party actions, PR triggers `[opened, synchronize, reopened, ready_for_review]` (no `edited`), no comments in workflow YAML files, and a permissionless `CI Gate` using `ci-gate-results@main`.
+3. **Fail-closed & least-privilege**: Use top-level `permissions: {}` and scoped per-job permissions by default. Pin third-party actions to commit SHAs. PR CI runs for drafts and ready PRs on `opened`, `synchronize`, and `reopened`, not when draft status or the PR description changes. The permissionless `CI Gate` uses `ci-gate-results` and rejects failures, cancellations, and unexpected skips of required jobs.
 4. **Default security coverage**: Bandit is enabled by default in `reusable-ops-security-advisory.yml` and `reusable-ops-security-delta.yml` (auto-scanning tracked non-test `*.py` files using Python 3.14 and skipping cleanly on non-Python repos).
+5. **Secrets**: Never commit credentials. Use the repository's existing Doppler or GitHub Secrets setup.
 
 ## Workflow Naming Convention
 
@@ -53,6 +56,12 @@ Every consumer repository in `jae-labs` should maintain:
 - **`.gitignore`**: Tailored to the repo's stack (build artifacts, caches, OS/IDE files, `.env*` with `!.env.example`, AI tooling state).
 - **Governance**: `CODEOWNERS` (`* @jae-labs/maintainers`), `.markdownlint-cli2.yaml`, daily grouped `.github/dependabot.yml`, MIT `LICENSE`.
 - **5 canonical thin workflows**: `ci.yml`, `ci-telemetry.yml`, `dependabot-auto-merge.yml`, `license-report.yml`, `security-advisory.yml` (all sentence-case `name:`, zero comments).
+
+## Dependencies and Releases
+
+- Use stable versions for new dependency and toolchain changes. Do not expand or remove existing exceptions without approval. Keep the repository's pins and lockfiles consistent.
+- Use the repository's existing release workflow and follow its release rules.
+- Agents must not enable auto-merge or merge Dependabot PRs without explicit approval. This guidance does not change any configured GitHub automation.
 
 ## Honeycomb Telemetry Contract (`gha-builds`)
 
@@ -92,4 +101,8 @@ python3 -m unittest discover -s tests -v
 
 - Do not add secrets, private emails, or repo-specific implementation details to org-level community health files.
 - Ask before changing `SECURITY.md`, `CODEOWNERS`, or license terms.
-- All changes must go through a PR with passing `CI Gate` and squash-merge (branches auto-delete on merge).
+
+### Pull Requests
+
+- Keep changes focused. Require a passing `CI Gate` and squash-merge without bypassing protections. Branches auto-delete on merge.
+- Keep existing `AGENTS.md`, `README.md`, and `Makefile` guidance accurate when commands or structure change.
