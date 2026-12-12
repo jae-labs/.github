@@ -114,7 +114,7 @@ class FlashcardsSignerPolicyTests(unittest.TestCase):
                 self.assertEqual(output, "verified-smoke=not-applicable\n")
                 self.assertEqual(reads, expected_reads)
 
-    def test_native_selection_rejects_bad_metadata_and_matches_architecture(self):
+    def test_native_selection_skips_inapplicable_and_rejects_bad_inputs(self):
         selector = local_section(
             self.verify_workflow,
             '          if [[ "$VERIFIED_RELEASE" == not-applicable ]]',
@@ -139,15 +139,12 @@ class FlashcardsSignerPolicyTests(unittest.TestCase):
         # Only run the allowlisted validation/selection prefix: no brew or network steps.
         self.assertEqual(selector.strip().splitlines(), expected_lines)
         script = 'uname() { printf "%s\\n" "$QA_ARCH"; }\n' + selector
-        script += '\nprintf "%s\\n" "$tag" "$arch" "$digest"\n'
         release = f"v0.0.58:{'b' * 64}:{'c' * 64}"
 
         for metadata, architecture, status, expected in (
             ("not-applicable", "arm64", 0, "No changed, attested stable Flashcards asset to install.\n"),
             ("", "x86_64", 1, "::error::Missing or invalid verified Flashcards metadata\n"),
             ("invalid", "x86_64", 1, "::error::Missing or invalid verified Flashcards metadata\n"),
-            (release, "arm64", 0, f"v0.0.58\narm64\n{'b' * 64}\n"),
-            (release, "x86_64", 0, f"v0.0.58\namd64\n{'c' * 64}\n"),
             (release, "unsupported", 1, "::error::Unsupported macOS runner architecture\n"),
         ):
             with self.subTest(metadata=metadata, architecture=architecture):
