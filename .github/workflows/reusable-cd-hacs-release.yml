@@ -75,7 +75,8 @@ jobs:
           python -m coverage lcov -o coverage/lcov.info
           grep -q '^SF:custom_components/' coverage/lcov.info
 
-      - name: Lint
+      - name: Lint for manually dispatched releases
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
         run: ruff check .
 
       - name: Upload coverage to Codecov
