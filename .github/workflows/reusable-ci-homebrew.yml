@@ -16,10 +16,13 @@ jobs:
     name: Ruby syntax & style
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      verified-smoke: ${{ steps.verify.outputs.verified-smoke }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Check Ruby syntax on formulae
         shell: bash
@@ -31,15 +34,19 @@ jobs:
             exit 0
           fi
           for f in "${files[@]}"; do
-            ruby -c "$f"
+            ruby -c -- "$f"
           done
 
       - name: Verify Flashcards release checksums and provenance
+        id: verify
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 - <<'PY'
+          python3 -I - <<'PY'
           import hashlib
+          import os
           import re
           import subprocess
           import tempfile
@@ -48,7 +55,8 @@ jobs:
           formula = Path("flashcards.rb").read_text()
           tag_pattern = r"v[0-9]+\.[0-9]+\.[0-9]+(?:[.-][A-Za-z0-9]+)*"
           asset_url = rf"https://github\.com/jae-labs/flashcards/releases/download/{tag_pattern}/flashcards-darwin-(?:arm64|amd64)"
-          assets = re.findall(rf"""^ +url "({asset_url})"\n +sha256 (['"])([0-9a-f]{{64}})\2$""", formula, re.M)
+          asset_lines = re.compile(rf"""^ +url "({asset_url})"\n +sha256 (['"])([0-9a-f]{{64}})\2$""", re.M)
+          assets = asset_lines.findall(formula)
           if len(assets) != 2:
               raise SystemExit("Expected two SHA-256-pinned Flashcards assets")
           tags = {url.rsplit("/", 2)[-2] for url, _, _ in assets}
@@ -108,16 +116,84 @@ jobs:
                       ], check=True)
               if tag in legacy_tags:
                   print(f"{tag}: verified both checksums; this release predates build attestations.")
+
+          smoke = "not-applicable"
+          if os.environ["EVENT_NAME"] == "pull_request" and tag not in legacy_tags and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+              base_sha = os.environ["BASE_SHA"]
+              if not re.fullmatch(r"[0-9a-f]{40}", base_sha):
+                  raise SystemExit("Missing pull request base for Flashcards smoke")
+              base_formula = subprocess.run(
+                  ["git", "show", f"{base_sha}:flashcards.rb"], check=True, capture_output=True, text=True
+              ).stdout
+              digests = {url: digest for url, _, digest in assets}
+              base_digests = {url: digest for url, _, digest in asset_lines.findall(base_formula)}
+              if digests != base_digests:
+                  arm64 = digests[f"{release_url}/flashcards-darwin-arm64"]
+                  amd64 = digests[f"{release_url}/flashcards-darwin-amd64"]
+                  smoke = f"{tag}:{arm64}:{amd64}"
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a") as out:
+              print(f"verified-smoke={smoke}", file=out)
           PY
 
   formula-audit:
     name: Homebrew formula audit
+    needs: checks
     runs-on: macos-15
     timeout-minutes: 10
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_ANALYTICS: '1'
     steps:
+      - name: Smoke-test the verified Flashcards package
+        shell: bash
+        env:
+          VERIFIED_RELEASE: ${{ needs.checks.outputs.verified-smoke }}
+        run: |
+          set -euo pipefail
+          if [[ "$VERIFIED_RELEASE" == not-applicable ]]; then
+            echo "No changed, attested stable Flashcards asset to install."
+            exit 0
+          fi
+          if [[ ! "$VERIFIED_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+:[0-9a-f]{64}:[0-9a-f]{64}$ ]]; then
+            echo "::error::Missing or invalid verified Flashcards metadata"
+            exit 1
+          fi
+          IFS=: read -r tag arm64 amd64 <<< "$VERIFIED_RELEASE"
+          case "$(uname -m)" in
+            arm64) arch=arm64; digest=$arm64 ;;
+            x86_64) arch=amd64; digest=$amd64 ;;
+            *) echo "::error::Unsupported macOS runner architecture"; exit 1 ;;
+          esac
+
+          cd "$(mktemp -d "$RUNNER_TEMP/flashcards-smoke.XXXXXX")"
+          XDG_CONFIG_HOME=$(mktemp -d "$RUNNER_TEMP/flashcards-smoke-config.XXXXXX")
+          export XDG_CONFIG_HOME
+          tap=ci/verified-smoke
+          formula="$tap/flashcards-verified-smoke"
+          artifact="flashcards-darwin-$arch"
+          brew tap-new "$tap" --no-git
+          cat > "$(brew --repository "$tap")/Formula/flashcards-verified-smoke.rb" <<RUBY
+          class FlashcardsVerifiedSmoke < Formula
+            desc "Verified Flashcards package smoke fixture"
+            homepage "https://github.com/jae-labs/flashcards"
+            url "https://github.com/jae-labs/flashcards/releases/download/$tag/$artifact"
+            version "${tag#v}"
+            sha256 "$digest"
+
+            def install
+              bin.install "$artifact" => "flashcards"
+            end
+          end
+          RUBY
+          brew trust --formula "$formula"
+          brew install --formula "$formula"
+          version_output=$("$(brew --prefix "$formula")/bin/flashcards" --version)
+          if [[ ! "$version_output" =~ ^flashcards\ version\ [^[:space:]]+$ ]]; then
+            echo "::error::Installed Flashcards did not report a version"
+            exit 1
+          fi
+          printf '%s\n' "$version_output"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
