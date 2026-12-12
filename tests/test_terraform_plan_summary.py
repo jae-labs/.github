@@ -58,7 +58,9 @@ class TerraformPlanSummaryTests(unittest.TestCase):
         self.assertEqual(counts["update"], 0)
         self.assertEqual(counts["delete"], 0)
         self.assertEqual(counts["replace"], 0)
+        self.assertEqual(counts["imported"], 0)
         self.assertIn("No infrastructure changes planned.", md)
+        self.assertNotIn("State imports planned:", md)
         self.assertNotIn("[!WARNING]", md)
 
     def test_mixed_changes_and_no_secret_leakage(self):
@@ -121,6 +123,48 @@ class TerraformPlanSummaryTests(unittest.TestCase):
         self.assertIn("| `move state` | `terraform_data.old_name → terraform_data.new_name` |", markdown)
         self.assertNotIn("No infrastructure changes planned.", markdown)
         self.assertNotIn("[!WARNING]", markdown)
+
+    def test_import_with_update_reports_both_without_printing_identity(self):
+        identity = "fixture-import-identity"
+        before, after = "fixture-before-value", "fixture-after-value"
+        entry = managed("terraform_data.existing", ["update"], before={"name": before}, after={"name": after})
+        entry["change"]["importing"] = {"identity": {"name": identity}}
+
+        md, counts = self.mod.summarize_plan("github", make_plan(resource_changes=[entry]))
+
+        self.assertEqual(counts["imported"], 1)
+        self.assertEqual(counts["update"], 1)
+        self.assertEqual(counts["delete"], 0)
+        self.assertEqual(counts["replace"], 0)
+        self.assertIn("| `import state` | `terraform_data.existing` |", md)
+        self.assertIn("| `~ update` | `terraform_data.existing` |", md)
+        self.assertNotIn("[!WARNING]", md)
+        for value in (identity, before, after):
+            self.assertNotIn(value, md)
+
+    def test_cli_reports_a_state_only_import_without_printing_source_values(self):
+        plan_path = self.directory / "plan.json"
+        summary_path = self.directory / "summary.md"
+        source_id = "fixture-import-source-id"
+        before, after = "fixture-before-value", "fixture-after-value"
+        entry = managed("terraform_data.existing", ["no-op"], before={"name": before}, after={"name": after})
+        entry["change"]["importing"] = {"id": source_id}
+        plan_path.write_text(json.dumps(make_plan(resource_changes=[entry])), encoding="utf-8")
+
+        proc = subprocess.run(
+            [sys.executable, "-I", str(self.script), "github", str(plan_path), str(summary_path)],
+            capture_output=True, text=True, check=True,
+        )
+
+        self.assertIn("Terraform state imports (github): 1", proc.stdout)
+        markdown = summary_path.read_text(encoding="utf-8")
+        self.assertIn("State imports planned: **1**.", markdown)
+        self.assertIn("| `import state` | `terraform_data.existing` |", markdown)
+        self.assertNotIn("No infrastructure changes planned.", markdown)
+        self.assertNotIn("[!WARNING]", markdown)
+        for value in (source_id, before, after):
+            self.assertNotIn(value, markdown)
+            self.assertNotIn(value, proc.stdout)
 
     def test_incomplete_or_errored_plan_raises(self):
         with self.assertRaises(ValueError):
