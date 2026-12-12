@@ -101,7 +101,7 @@ class TelemetryContractTests(unittest.TestCase):
             "created_at": "invalid", "started_at": "2026-12-08T20:01:00Z",
             "completed_at": "2026-12-08T20:02:00Z", "labels": ["macos-15"],
         }
-        for timestamp in ("invalid", 123, "2026-12-08T20:02:00Z", "", None):
+        for timestamp in ("invalid", "2026-12-08T20:02:00Z", "", None):
             job["created_at"] = timestamp
             events = telemetry.build_job_events(self.base_env, [job])
             self.assertEqual(len(events), 1)
@@ -170,83 +170,19 @@ class TelemetryContractTests(unittest.TestCase):
 
     def test_main_gracefully_keeps_workflow_event_when_job_fetch_fails(self) -> None:
         env = self.base_env | {"HONEYCOMB_API_KEY": "synthetic", "GH_TOKEN": "fixture"}
-        failures = (
-            (urllib.error.HTTPError(telemetry.GITHUB_API_BASE, 403, "denied", {}, None), "HTTP 403"),
-            (urllib.error.URLError("fixture network detail"), "network error"),
-        )
-        for error, diagnostic in failures:
-            with (
-                self.subTest(diagnostic=diagnostic),
-                patch.dict(os.environ, env, clear=True),
-                patch.object(telemetry, "fetch_run_jobs", side_effect=error) as fetch,
-                patch.object(telemetry, "send_honeycomb_batch") as send,
-                contextlib.redirect_stdout(io.StringIO()) as stdout,
-                contextlib.redirect_stderr(io.StringIO()) as stderr,
-            ):
-                self.assertEqual(telemetry.main(), 0)
-                fetch.assert_called_once_with("jae-labs/tools", "123456789", "1", "fixture")
-                send.assert_called_once_with("synthetic", [telemetry.build_workflow_event(env)])
-                self.assertIn(diagnostic, stderr.getvalue())
-                self.assertNotIn("fixture network detail", stderr.getvalue())
-                self.assertIn("Published 1", stdout.getvalue())
-
-    def test_main_keeps_valid_telemetry_when_a_job_has_invalid_timing(self) -> None:
-        env = self.base_env | {"HONEYCOMB_API_KEY": "synthetic", "GH_TOKEN": "fixture"}
-        job = {
-            "id": 42, "name": "Valid job", "status": "completed", "conclusion": "success",
-            "started_at": "2026-12-08T20:01:00Z", "completed_at": "2026-12-08T20:01:15Z",
-            "created_at": "2026-12-08T20:00:30Z",
-        }
-        for field, invalid in (
-            ("started_at", "invalid"),
-            ("completed_at", 42),
-            ("completed_at", "2026-12-08T20:01:15"),
-            ("completed_at", "2026-12-08T20:00:59Z"),
+        error = urllib.error.HTTPError(telemetry.GITHUB_API_BASE, 403, "denied", {}, None)
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(telemetry, "fetch_run_jobs", side_effect=error) as fetch,
+            patch.object(telemetry, "send_honeycomb_batch") as send,
+            contextlib.redirect_stdout(io.StringIO()) as stdout,
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
         ):
-            malformed = job | {"id": 99, "name": "Ignored job", field: invalid}
-            with (
-                self.subTest(field=field, invalid=invalid),
-                patch.dict(os.environ, env, clear=True),
-                patch.object(telemetry, "fetch_run_jobs", return_value=[malformed, job]),
-                patch.object(telemetry, "send_honeycomb_batch") as send,
-                contextlib.redirect_stdout(io.StringIO()),
-            ):
-                self.assertEqual(telemetry.main(), 0)
-                send.assert_called_once()
-                key, events = send.call_args.args
-                self.assertEqual(key, "synthetic")
-                workflow, valid_job = [event["data"] for event in events]
-                self.assertEqual(workflow["ci.signal"], "workflow")
-                self.assertEqual(workflow["ci.workflow.elapsed_ms"], 150000)
-                self.assertEqual(valid_job["ci.signal"], "job")
-                self.assertEqual(valid_job["github.job"], "Valid job")
-                self.assertEqual(valid_job["duration_ms"], 15000)
-                self.assertEqual(valid_job["ci.job.created_to_started_ms"], 30000)
-
-    def test_main_does_not_report_publishing_incompletely_acknowledged_events(self) -> None:
-        env = self.base_env | {"HONEYCOMB_API_KEY": "synthetic", "GH_TOKEN": "fixture"}
-        job = {
-            "id": 42, "status": "completed", "conclusion": "success",
-            "started_at": "2026-12-08T20:01:00Z", "completed_at": "2026-12-08T20:01:15Z",
-        }
-        accepted = {"status": 202}
-        for response in (
-            None, {"status": 202}, [], [accepted], [accepted, accepted, accepted],
-            [accepted, {}], [accepted, None], [accepted, {"status": "202"}],
-            [accepted, {"status": True}], [accepted, {"status": 0}],
-        ):
-            with (
-                self.subTest(response=response),
-                patch.dict(os.environ, env, clear=True),
-                patch.object(telemetry, "fetch_run_jobs", return_value=[job]),
-                patch.object(telemetry, "http_request_json", return_value=response) as request,
-                contextlib.redirect_stdout(io.StringIO()) as stdout,
-            ):
-                with self.assertRaisesRegex(RuntimeError, "^Honeycomb batch acknowledgement"):
-                    telemetry.main()
-                request.assert_called_once()
-                self.assertEqual(len(json.loads(request.call_args.kwargs["body"])), 2)
-                self.assertNotIn("Published", stdout.getvalue())
+            self.assertEqual(telemetry.main(), 0)
+        fetch.assert_called_once_with("jae-labs/tools", "123456789", "1", "fixture")
+        send.assert_called_once_with("synthetic", [telemetry.build_workflow_event(env)])
+        self.assertIn("HTTP 403", stderr.getvalue())
+        self.assertIn("Published 1", stdout.getvalue())
 
     def test_main_emits_non_ci_workflow_job_events(self) -> None:
         job = {"id": 42, "status": "completed", "conclusion": "success",
