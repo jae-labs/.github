@@ -58,7 +58,11 @@ jobs:
           if [ "$TARGET_ARCH" = "arm64" ]; then
             flags+=(--allow-cross)
           fi
-          python3 scripts/smoke-release.py "cmd/flashcards/dist/flashcards-linux-$TARGET_ARCH.tar.gz" \
+          smoke_script=scripts/smoke_release.py
+          if [ ! -f "$smoke_script" ]; then
+            smoke_script=scripts/smoke-release.py
+          fi
+          python3 "$smoke_script" "cmd/flashcards/dist/flashcards-linux-$TARGET_ARCH.tar.gz" \
             --os "linux" --arch "$TARGET_ARCH" "${flags[@]}"
 
       - name: Upload build artifacts
@@ -108,7 +112,11 @@ jobs:
           if [ "$TARGET_ARCH" = "amd64" ]; then
             flags+=(--allow-cross)
           fi
-          python3 scripts/smoke-release.py "cmd/flashcards/dist/flashcards-darwin-$TARGET_ARCH.tar.gz" \
+          smoke_script=scripts/smoke_release.py
+          if [ ! -f "$smoke_script" ]; then
+            smoke_script=scripts/smoke-release.py
+          fi
+          python3 "$smoke_script" "cmd/flashcards/dist/flashcards-darwin-$TARGET_ARCH.tar.gz" \
             --os "darwin" --arch "$TARGET_ARCH" "${flags[@]}"
 
       - name: Upload build artifacts
