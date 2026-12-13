@@ -42,8 +42,8 @@ Only create a composite action when logic is shared across multiple workflows or
 - `ci-gate-results` — Fail-closed evaluator for `CI Gate` `needs` maps.
 - `codeql-delta` — PR vs base CodeQL comparison.
 - `stable-releases` — Blocks newly introduced prerelease dependencies.
-- `link-checks` — Runs pinned `lychee` + `.github/scripts/check-links.py`.
-- `publish-telemetry` — Runs `.github/scripts/publish-telemetry.py` with `actions: read` only.
+- `link-checks` — Runs pinned `lychee` + `.github/scripts/check_links.py`.
+- `publish-telemetry` — Runs `.github/scripts/publish_telemetry.py` with `actions: read` only.
 
 ## Standard Consumer Repo Baseline
 

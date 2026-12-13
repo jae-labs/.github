@@ -18,4 +18,4 @@ runs:
       shell: bash
       env:
         LINK_CHECK_MODE: ${{ inputs.mode }}
-      run: python3 "${{ github.action_path }}/../../scripts/check-links.py" "$LINK_CHECK_MODE" "$RUNNER_TEMP/lychee"
+      run: python3 "${{ github.action_path }}/../../scripts/check_links.py" "$LINK_CHECK_MODE" "$RUNNER_TEMP/lychee"
