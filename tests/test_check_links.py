@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / ".github/scripts/check-links.py"
+SCRIPT = Path(__file__).resolve().parents[1] / ".github/scripts/check_links.py"
 SPEC = importlib.util.spec_from_file_location("check_links", SCRIPT)
 links = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(links)

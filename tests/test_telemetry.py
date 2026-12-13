@@ -9,7 +9,7 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
-SCRIPT_PATH = pathlib.Path(__file__).resolve().parent.parent / ".github" / "scripts" / "publish-telemetry.py"
+SCRIPT_PATH = pathlib.Path(__file__).resolve().parent.parent / ".github" / "scripts" / "publish_telemetry.py"
 SPEC = importlib.util.spec_from_file_location("publish_telemetry", SCRIPT_PATH)
 assert SPEC and SPEC.loader
 telemetry = importlib.util.module_from_spec(SPEC)
