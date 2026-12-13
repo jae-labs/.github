@@ -149,6 +149,13 @@ jobs:
           else
             unset PROVIDER_TOKEN GH_TOKEN CLOUDFLARE_API_TOKEN DOPPLER_TOKEN SENTRY_AUTH_TOKEN TAILSCALE_API_KEY HONEYCOMB_API_KEY SUPABASE_ACCESS_TOKEN LAUNCHDARKLY_ACCESS_TOKEN
           fi
+          if [ "$TF_MODULE_PATH" = oci ]; then
+            export TF_VAR_oci_availability_domain="$TF_VAR_OCI_AVAILABILITY_DOMAIN"
+            export TF_VAR_oci_compartment_ocid="$TF_VAR_OCI_COMPARTMENT_OCID"
+            export TF_VAR_oci_ssh_authorized_keys="$TF_VAR_OCI_SSH_AUTHORIZED_KEYS"
+            export TF_VAR_ssh_ingress_cidr="$TF_VAR_SSH_INGRESS_CIDR"
+            export TF_VAR_tailscale_auth_key="$TF_VAR_TAILSCALE_AUTH_KEY"
+          fi
           plan_file="$(mktemp "${TMPDIR:-/tmp}/terraform-plan.XXXXXX")"
           trap 'rm -f "${plan_file}"' EXIT
           FILTER='(#.*(will be|must be)|^Plan:|^Apply complete!|: (Creating|Modifying|Destroying|Reading)\.\.\.|: (Creation|Modifications|Destruction|Read) complete)|^[╷│╵]|^Error:'

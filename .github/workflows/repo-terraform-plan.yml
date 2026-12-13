@@ -219,6 +219,11 @@ jobs:
               chmod 600 "$scratch/oci-api-key.pem"
               unset OCI_PRIVATE_KEY
               export OCI_PRIVATE_KEY_PATH="$scratch/oci-api-key.pem"
+              export TF_VAR_oci_availability_domain="$TF_VAR_OCI_AVAILABILITY_DOMAIN"
+              export TF_VAR_oci_compartment_ocid="$TF_VAR_OCI_COMPARTMENT_OCID"
+              export TF_VAR_oci_ssh_authorized_keys="$TF_VAR_OCI_SSH_AUTHORIZED_KEYS"
+              export TF_VAR_ssh_ingress_cidr="$TF_VAR_SSH_INGRESS_CIDR"
+              export TF_VAR_tailscale_auth_key="$TF_VAR_TAILSCALE_AUTH_KEY"
               ;;
             *)
               echo '::error::Unsupported Terraform module.'
