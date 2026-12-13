@@ -64,6 +64,22 @@ test('CLI reports via Actions annotations and sets failure exit code', () => {
   assert.match(result.stderr, /::error::checks: expected success, got cancelled\./)
 })
 
+test('rejects matching forbidden expected and actual statuses', () => {
+  for (const status of ['failure', 'cancelled']) {
+    assert.deepEqual(run({ checks: status }, { checks: status }), [
+      'Expected results must declare at least one valid job ID with status success or skipped.',
+    ])
+  }
+  const script = fileURLToPath(new URL('./check-results.mjs', import.meta.url))
+  const result = spawnSync(process.execPath, [script], {
+    encoding: 'utf8',
+    env: { CI_GATE_EXPECTED: '{"checks":"failure"}', CI_GATE_ACTUAL: '{"checks":"failure"}' },
+  })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /::error::Expected results must declare/)
+  assert.doesNotMatch(result.stdout, /All CI jobs matched/)
+})
+
 test('CLI reports successful validation without annotations', () => {
   const script = fileURLToPath(new URL('./check-results.mjs', import.meta.url))
   const result = spawnSync(process.execPath, [script], {
