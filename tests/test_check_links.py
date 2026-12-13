@@ -21,7 +21,7 @@ links = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(links)
 
 
-class LinkTests(unittest.TestCase):
+class TestLinks(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -170,7 +170,7 @@ def address(ip):
     return socket.AF_INET, socket.SOCK_STREAM, 0, "", (ip, 443)
 
 
-class TunnelTests(unittest.TestCase):
+class TestTunnel(unittest.TestCase):
     request = b"CONNECT docs.python.org:443 HTTP/1.1\r\nHost: docs.python.org\r\n\r\n"
 
     def handler(self, request):

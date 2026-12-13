@@ -33,7 +33,7 @@ def managed(address, actions, before=None, after=None):
     }
 
 
-class TerraformPlanSummaryTests(unittest.TestCase):
+class TestTerraformPlanSummary(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

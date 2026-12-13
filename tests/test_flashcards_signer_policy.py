@@ -19,7 +19,7 @@ def local_section(source, start, end):
     return textwrap.dedent(start + source.split(start, 1)[1].split(end, 1)[0])
 
 
-class FlashcardsSignerPolicyTests(unittest.TestCase):
+class TestFlashcardsSignerPolicy(unittest.TestCase):
     def setUp(self):
         verify = (WORKFLOWS / 'reusable-ci-homebrew.yml').read_text(encoding='utf-8')
         release = (WORKFLOWS / 'repo-flashcards-release-attest.yml').read_text(encoding='utf-8')

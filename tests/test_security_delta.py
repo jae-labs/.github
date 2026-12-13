@@ -28,7 +28,7 @@ def config(severity="CRITICAL", status="FAIL"):
             "CauseMetadata": {"Resource": "fixture.example"}}
 
 
-class Tests(unittest.TestCase):
+class TestSecurityDelta(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

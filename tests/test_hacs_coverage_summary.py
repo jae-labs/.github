@@ -19,7 +19,7 @@ def counts(lines, covered_lines, branches, covered_branches):
     }
 
 
-class HACSCoverageSummaryTests(unittest.TestCase):
+class TestHACSCoverageSummary(unittest.TestCase):
     def run_summary(self, files, totals, initial_summary=''):
         source = WORKFLOW.read_text(encoding='utf-8')
         step = source.split('name: Summarize line and branch coverage\n', 1)[1]

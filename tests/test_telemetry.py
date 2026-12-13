@@ -16,7 +16,7 @@ telemetry = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(telemetry)
 
 
-class TelemetryContractTests(unittest.TestCase):
+class TestTelemetryContract(unittest.TestCase):
     def setUp(self) -> None:
         self.base_env = {
             "GITHUB_REPOSITORY": "jae-labs/tools",
@@ -199,7 +199,7 @@ class TelemetryContractTests(unittest.TestCase):
         send.assert_called_once_with("synthetic", telemetry.build_job_events(env, [job]))
 
 
-class TelemetryTransportTests(unittest.TestCase):
+class TestTelemetryTransport(unittest.TestCase):
     def test_request_retries_transient_http_and_network_failures(self) -> None:
         url = telemetry.GITHUB_API_BASE
         transient = urllib.error.HTTPError(url, 503, "unavailable", {}, None)

@@ -9,7 +9,7 @@ import unittest
 WORKFLOW = Path(__file__).resolve().parents[1] / '.github/workflows/reusable-ci-python.yml'
 
 
-class PythonCIChangeDetectionTests(unittest.TestCase):
+class TestPythonCIChangeDetection(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

@@ -13,7 +13,7 @@ policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(policy)
 
 
-class ParsersTest(unittest.TestCase):
+class TestParsers(unittest.TestCase):
     def test_explicit_npm_versions_and_aliases(self):
         manifest = {
             "dependencies": {
@@ -160,7 +160,7 @@ replace (
         ])
 
 
-class ComparisonTest(unittest.TestCase):
+class TestComparison(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
