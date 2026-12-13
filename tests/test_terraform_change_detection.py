@@ -11,7 +11,7 @@ WORKFLOWS = Path(__file__).resolve().parents[1] / ".github/workflows"
 MODULES = ["cloudflare", "oci"]
 
 
-class TerraformChangeDetectionTests(unittest.TestCase):
+class TestTerraformChangeDetection(unittest.TestCase):
     def assert_rename(self, source, destination, expected_plan, expected_validate):
         with tempfile.TemporaryDirectory() as temp_dir:
             directory = Path(temp_dir)

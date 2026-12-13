@@ -16,7 +16,7 @@ ARM_DIGEST = 'a' * 64
 INTEL_DIGEST = 'b' * 64
 
 
-class HomebrewSmokeTests(unittest.TestCase):
+class TestHomebrewSmoke(unittest.TestCase):
     def run_smoke(self, uname, version_output='flashcards version fixture-version', version_status=0):
         source = WORKFLOW.read_text(encoding='utf-8')
         smoke_step = source.split('      - name: Smoke-test the verified Flashcards package\n', 1)[1]
