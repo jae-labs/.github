@@ -271,13 +271,13 @@ class TestComparison(unittest.TestCase):
             "packages": {f"@example/runtime@{version}": {}, "parent@1.0.0": {}},
         }))
 
-    def test_pnpm_transitive_beta_is_reported_only_allowed_in_pages(self):
+    def test_pnpm_transitive_beta_is_reported_for_any_calling_repository(self):
         self.write_pnpm_fixture()
         candidate = self.commit()
         result = self.check(candidate, repository="jae-labs/pages")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("New transitive beta (Pages only; not blocked)", result.stdout)
-        self.assertEqual(self.check(candidate, repository="jae-labs/tools").returncode, 1)
+        self.assertIn("New transitive beta (not blocked)", result.stdout)
+        self.assertEqual(self.check(candidate, repository="jae-labs/tools").returncode, 0)
 
     def test_pnpm_existing_transitive_beta_cannot_be_promoted_to_direct_alias(self):
         self.write_pnpm_fixture()
@@ -299,9 +299,73 @@ class TestComparison(unittest.TestCase):
         self.write_pnpm_fixture("2.0.0-rc.3")
         self.assertEqual(self.check(self.commit(), repository="jae-labs/pages").returncode, 1)
 
-    def test_pnpm_missing_importers_fail_closed_in_pages(self):
-        self.write("pnpm-lock.yaml", '{"lockfileVersion":"9.0","packages":{}}')
-        self.assertEqual(self.check(self.commit(), repository="jae-labs/pages").returncode, 2)
+    def test_pnpm_missing_importers_do_not_exempt_beta(self):
+        self.write("pnpm-lock.yaml", json.dumps({
+            "lockfileVersion": "9.0", "packages": {"example@1.2.3-beta.1": {}},
+        }))
+        self.assertEqual(self.check(self.commit()).returncode, 1)
+
+    def test_npm_hoisted_transitive_beta_is_reported(self):
+        self.write("package-lock.json", json.dumps({"lockfileVersion": 3, "packages": {
+            "": {"dependencies": {"parent": "1.0.0"}},
+            "node_modules/parent": {"version": "1.0.0", "dependencies": {"child": "2.0.0-beta.1"}},
+            "node_modules/child": {"version": "2.0.0-beta.1"},
+        }}))
+        result = self.check(self.commit())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("New transitive beta (not blocked): 'child'", result.stdout)
+
+    def test_npm_workspace_direct_beta_alias_remains_blocked(self):
+        self.write("package-lock.json", json.dumps({"lockfileVersion": 3, "packages": {
+            "": {"workspaces": ["apps/web"]},
+            "apps/web": {"devDependencies": {"alias": "npm:child@2.0.0-beta.1"}},
+            "node_modules/alias": {"name": "child", "version": "2.0.0-beta.1"},
+        }}))
+        self.assertEqual(self.check(self.commit()).returncode, 1)
+
+    def test_uv_project_root_distinguishes_direct_dev_and_indirect_betas(self):
+        content = """
+version = 1
+[[package]]
+name = "app"
+version = "1.0.0"
+source = { virtual = "." }
+[package.dev-dependencies]
+test = [{ name = "parent" }]
+[[package]]
+name = "parent"
+version = "1.0.0"
+dependencies = [{ name = "child" }]
+[[package]]
+name = "child"
+version = "2.0.0b1"
+"""
+        self.write("uv.lock", content)
+        result = self.check(self.commit())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("New transitive beta (not blocked): 'child'", result.stdout)
+        self.write("uv.lock", content.replace('test = [{ name = "parent" }]', 'test = [{ name = "child" }]'))
+        self.assertEqual(self.check(self.commit()).returncode, 1)
+
+    def test_uv_unknown_project_root_keeps_beta_blocked(self):
+        self.write("uv.lock", 'version = 1\n[[package]]\nname = "child"\nversion = "1.0b1"\n')
+        self.assertEqual(self.check(self.commit()).returncode, 1)
+
+    def test_go_beta_requires_an_explicit_indirect_require(self):
+        self.write("go.mod", "module example.org/project\nrequire example.org/child v2.0.0-beta.1 // indirect\n")
+        result = self.check(self.commit())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("New transitive beta (not blocked): 'example.org/child'", result.stdout)
+        self.write("go.mod", "module example.org/project\nrequire example.org/child v2.0.0-beta.1\n")
+        self.assertEqual(self.check(self.commit()).returncode, 1)
+
+    def test_go_replace_with_indirect_comment_keeps_beta_blocked(self):
+        self.write("go.mod", "module example.org/project\nreplace example.org/a => example.org/b v2.0.0-beta.1 // indirect\n")
+        self.assertEqual(self.check(self.commit()).returncode, 1)
+
+    def test_terraform_provider_beta_remains_blocked(self):
+        self.write(".terraform.lock.hcl", 'provider "registry.terraform.io/hashicorp/sample" {\n  version = "2.0.0-beta.1"\n}\n')
+        self.assertEqual(self.check(self.commit()).returncode, 1)
 
     def test_cli_rejects_non_commit_identifier(self):
         result = self.check("main")
