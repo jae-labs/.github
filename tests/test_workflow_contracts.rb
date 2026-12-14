@@ -127,7 +127,7 @@ end
 verify_homebrew_workflow
 
 security = load_workflow('reusable-ci-security.yml')
-verify_gate(security, 'reusable-ci-security.yml', 'Security Gate')
+verify_gate(security, 'reusable-ci-security.yml', 'Security Checks')
 
 profiles = Dir.glob(File.join(WORKFLOWS_DIR, 'reusable-ci-*.yml')).map { |p| File.basename(p) }.sort
 abort 'Expected reusable-ci-*.yml profiles' if profiles.size < 2
