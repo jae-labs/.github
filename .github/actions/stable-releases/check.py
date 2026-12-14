@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter
 import json
+import os
 from pathlib import PurePosixPath
 import re
 import subprocess
@@ -14,6 +15,11 @@ SEMVER_PRERELEASE = re.compile(
     r"v?\d+\.\d+\.\d+-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*(?:\+[0-9A-Za-z.-]+)?\Z",
     re.ASCII,
 )
+SEMVER_BETA = re.compile(
+    r"v?\d+\.\d+\.\d+-beta(?:[.-]?\d+)?(?:\+[0-9A-Za-z.-]+)?\Z",
+    re.IGNORECASE | re.ASCII,
+)
+PAGES_REPOSITORY = "jae-labs/pages"
 GO_PSEUDOVERSION = re.compile(
     r"v\d+\.\d+\.\d+-(?:[0-9A-Za-z.-]*0\.)?\d{14}-[a-f0-9]{12}(?:\+incompatible)?\Z"
 )
@@ -70,7 +76,7 @@ def npm_lock(content):
             yield entry.get("name") or path.split("node_modules/")[-1], version
 
 
-def pnpm_lock(content):
+def pnpm_lock_data(content):
     # Use Psych's safe loader, already available on the Ubuntu CI runner.
     # This understands quoted keys and YAML syntax without loading custom types.
     script = "puts JSON.generate(YAML.safe_load(STDIN.read, aliases: false))"
@@ -83,11 +89,44 @@ def pnpm_lock(content):
     data = json.loads(output.stdout)
     if str(data["lockfileVersion"]) != "9.0":
         raise ValueError("unsupported pnpm lockfile version")
+    return data
+
+
+def pnpm_package_prereleases(data):
     for package in data.get("packages", {}):
         # v9 stores peer variants under snapshots, not the package inventory.
         name, at, version = package.rpartition("@")
         if at and name and SEMVER_PRERELEASE.fullmatch(version):
             yield name, version
+
+
+def pnpm_lock(content):
+    yield from pnpm_package_prereleases(pnpm_lock_data(content))
+
+
+def pnpm_direct_selections(data):
+    # Every workspace importer can introduce a direct dependency, including an
+    # npm alias whose installed package name differs from the manifest key.
+    importers = data["importers"]
+    if not isinstance(importers, dict) or not importers:
+        raise ValueError("pnpm importers are missing or invalid")
+    selections = set()
+    for importer in importers.values():
+        for group in NPM_GROUPS:
+            for name, entry in importer.get(group, {}).items():
+                specifier, version = entry["specifier"], entry["version"]
+                if not isinstance(specifier, str) or not isinstance(version, str):
+                    raise ValueError("invalid pnpm direct dependency")
+                resolved = version.split("(", 1)[0].removeprefix("npm:")
+                target, at, selected = resolved.rpartition("@")
+                if at and target:
+                    name, resolved = target, selected
+                if specifier.startswith("npm:"):
+                    target, at, _ = specifier[4:].rpartition("@")
+                    if at and target:
+                        name = target
+                selections.add((name, resolved))
+    return selections
 
 
 def uv_lock(content):
@@ -217,9 +256,10 @@ def git(repo, *args):
     return subprocess.check_output(["git", "-C", repo, *args])
 
 
-def collect(repo, commit):
+def collect(repo, commit, *, allow_pages_transitive_betas=False):
     findings = Counter()
     pseudoversions = Counter()
+    transitive_betas = Counter()
     for entry in git(repo, "ls-tree", "-r", "-z", commit).split(b"\0"):
         if not entry:
             continue
@@ -239,7 +279,12 @@ def collect(repo, commit):
             if int(git(repo, "cat-file", "-s", blob)) > 32 * 1024 * 1024:
                 raise ValueError("dependency input exceeds 32 MiB")
             content = git(repo, "cat-file", "blob", blob).decode("utf-8")
-            if requirement_file:
+            direct_selections = None
+            if allow_pages_transitive_betas and path == "pnpm-lock.yaml":
+                data = pnpm_lock_data(content)
+                direct_selections = pnpm_direct_selections(data)
+                versions = pnpm_package_prereleases(data)
+            elif requirement_file:
                 versions = requirements_txt(content)
             elif name == "go.mod":
                 versions = go_mod(content, include_pseudoversions=True)
@@ -256,11 +301,17 @@ def collect(repo, commit):
                 key = (path, dependency, version)
                 if name == "go.mod" and GO_PSEUDOVERSION.fullmatch(version):
                     pseudoversions[key] += 1
+                elif (
+                    direct_selections is not None
+                    and (dependency, version) not in direct_selections
+                    and SEMVER_BETA.fullmatch(version)
+                ):
+                    transitive_betas[key] += 1
                 else:
                     findings[key] += 1
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise ValueError(f"{path!r}: invalid or unsupported dependency input") from error
-    return findings, pseudoversions
+    return findings, pseudoversions, transitive_betas
 
 
 def main():
@@ -273,8 +324,14 @@ def main():
         if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", commit):
             parser.error("base and candidate must be full hexadecimal commit SHAs")
     try:
-        base, base_pseudo = collect(args.repo, args.base)
-        candidate, candidate_pseudo = collect(args.repo, args.candidate)
+        # GitHub supplies the caller repository, not a value from the PR checkout.
+        pages_policy = os.environ.get("GITHUB_REPOSITORY") == PAGES_REPOSITORY
+        base, base_pseudo, base_betas = collect(
+            args.repo, args.base, allow_pages_transitive_betas=pages_policy,
+        )
+        candidate, candidate_pseudo, candidate_betas = collect(
+            args.repo, args.candidate, allow_pages_transitive_betas=pages_policy,
+        )
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Could not validate stable releases: {error}", file=sys.stderr)
         return 2
@@ -286,6 +343,8 @@ def main():
         f"Go untagged pseudoversions (not blocked): {candidate_pseudo.total()}; "
         f"new: {(candidate_pseudo - base_pseudo).total()}"
     )
+    for (path, name, version), occurrences in sorted((candidate_betas - base_betas).items()):
+        print(f"New transitive beta (Pages only; not blocked): {name!a} {version!a} in {path!a} ({occurrences} new)")
     return 1 if new else 0
 
 
