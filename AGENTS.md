@@ -50,14 +50,14 @@ Apply these defaults to new code and tests while preserving platform- or API-req
 ## Security, CI & Observability
 
 - **Secrets hygiene**: Never commit credentials, private emails, or internal operational details to public repos; use CI secrets or the repo's configured secret store.
-- **Least-privilege CI**: Workflows use top-level `permissions: {}`, scoped per-job permissions, `timeout-minutes` on every runnable job, SHA-pinned third-party actions, and `concurrency.cancel-in-progress` restricted to `pull_request`. PR CI runs on `opened`, `synchronize`, and `reopened` and gates merges with fail-closed `CI Gate` and `Security Gate` (`reusable-ci-security.yml`).
+- **Least-privilege CI**: Workflows use top-level `permissions: {}`, scoped per-job permissions, `timeout-minutes` on every runnable job, SHA-pinned third-party actions, and `concurrency.cancel-in-progress` restricted to `pull_request`. PR CI runs on `opened`, `synchronize`, and `reopened` and gates merges with fail-closed `CI Gate` (which rolls up `reusable-ci-security.yml`).
 - **Observability**: Use structured logging with correlation IDs where runtime operations justify it; keep metric labels low-cardinality (never put user IDs, raw URLs, or error text in labels); never log secrets, tokens, or unredacted PII; keep telemetry non-blocking so observability outages never break core flows.
 
 ## Repo Baseline & Pull Requests
 
 - **Consumer repo baseline**: `README.md`, `AGENTS.md` (linking here once), `Makefile` (`make ci`), `lefthook.yml`, `.gitignore`, `CODEOWNERS` (`* @jae-labs/maintainers`), `.markdownlint-cli2.yaml`, `.github/dependabot.yml`, `LICENSE`, and thin baseline workflows (`ci.yml`, `ci-telemetry.yml`, `dependabot-auto-merge.yml`, `license-report.yml`, `security-advisory.yml`).
 - **Local validation**: Run `lefthook install` once, then `make ci` (and `lefthook run pre-commit`) before opening a PR.
-- **Pull requests**: Keep changes focused, require passing `CI Gate` and `Security Gate`, squash-merge without bypassing branch protections, and let branches auto-delete on merge.
+- **Pull requests**: Keep changes focused, require passing `CI Gate`, squash-merge without bypassing branch protections, and let branches auto-delete on merge.
 
 ---
 
