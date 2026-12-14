@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -184,11 +185,12 @@ class TestComparison(unittest.TestCase):
         self.git("commit", "-qm", "test fixture")
         return self.git("rev-parse", "HEAD")
 
-    def check(self, candidate):
+    def check(self, candidate, *, repository='jae-labs/.github'):
         return subprocess.run(
             [sys.executable, SCRIPT, "--repo", self.repo,
              "--base", self.base, "--candidate", candidate],
             text=True, capture_output=True,
+            env={**os.environ, "GITHUB_REPOSITORY": repository},
         )
 
     def test_stable_and_unchanged_are_allowed(self):
@@ -251,6 +253,55 @@ class TestComparison(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("invalid or unsupported dependency input", result.stderr)
         self.assertNotIn("New prereleases:", result.stdout)
+
+    def write_pnpm_fixture(self, version="2.0.0-beta.3", *, indirect=True, alias=False):
+        name = "alias" if alias else "@example/runtime"
+        selected_name = "parent" if indirect else name
+        specifier = f"npm:@example/runtime@{version}" if alias else "2.0.0"
+        self.write("pnpm-lock.yaml", json.dumps({
+            "lockfileVersion": "9.0",
+            "importers": {
+                ".": {"dependencies": {
+                    selected_name: {
+                        "specifier": "1.0.0" if indirect else specifier,
+                        "version": "1.0.0" if indirect else version,
+                    },
+                }},
+            },
+            "packages": {f"@example/runtime@{version}": {}, "parent@1.0.0": {}},
+        }))
+
+    def test_pnpm_transitive_beta_is_reported_only_allowed_in_pages(self):
+        self.write_pnpm_fixture()
+        candidate = self.commit()
+        result = self.check(candidate, repository="jae-labs/pages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("New transitive beta (Pages only; not blocked)", result.stdout)
+        self.assertEqual(self.check(candidate, repository="jae-labs/tools").returncode, 1)
+
+    def test_pnpm_existing_transitive_beta_cannot_be_promoted_to_direct_alias(self):
+        self.write_pnpm_fixture()
+        self.base = self.commit()
+        self.write_pnpm_fixture(indirect=False, alias=True)
+        result = self.check(self.commit(), repository="jae-labs/pages")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("New prerelease: '@example/runtime'", result.stdout)
+
+    def test_pnpm_direct_beta_remains_blocked_in_pages(self):
+        self.write_pnpm_fixture(indirect=False)
+        self.assertEqual(self.check(self.commit(), repository="jae-labs/pages").returncode, 1)
+
+    def test_package_json_direct_beta_remains_blocked_in_pages(self):
+        self.write("package.json", json.dumps({"devDependencies": {"direct": "2.0.0-beta.3"}}))
+        self.assertEqual(self.check(self.commit(), repository="jae-labs/pages").returncode, 1)
+
+    def test_pnpm_transitive_rc_remains_blocked_in_pages(self):
+        self.write_pnpm_fixture("2.0.0-rc.3")
+        self.assertEqual(self.check(self.commit(), repository="jae-labs/pages").returncode, 1)
+
+    def test_pnpm_missing_importers_fail_closed_in_pages(self):
+        self.write("pnpm-lock.yaml", '{"lockfileVersion":"9.0","packages":{}}')
+        self.assertEqual(self.check(self.commit(), repository="jae-labs/pages").returncode, 2)
 
     def test_cli_rejects_non_commit_identifier(self):
         result = self.check("main")
