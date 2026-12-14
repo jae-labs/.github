@@ -43,7 +43,7 @@ Apply these defaults to new code and tests while preserving platform- or API-req
 ## Dependencies, SemVer & Releases
 
 - **Semantic versioning**: Tag releases as `vMAJOR.MINOR.PATCH` (`v0.0.1` initial default). Treat `0.x` minor bumps as potentially breaking; `>= 1.0` follows strict SemVer.
-- **Stable dependencies**: Keep lockfiles consistent and use stable versions in production dependencies (`stable-releases` blocks new prerelease dependencies unless explicitly approved).
+- **Stable dependencies**: Keep direct dependencies stable, including dev and optional dependencies. The required `stable-releases` check reports but does not block new betas proven to be transitive by a supported dependency format. It still blocks other new prereleases and betas whose directness cannot be established.
 - **Dependabot policy**: Standardize on daily `dependabot.yml` updates with a 3-day cooldown on non-security updates, grouped `minor-and-patch` PRs (`open-pull-requests-limit: 5`). Automated squash-merge applies only to `>= 1.0` minor/patch and `0.x` patch updates; majors and `0.x` minors require manual review. Agents must not manually merge or enable auto-merge on Dependabot PRs without approval.
 - **Releases**: Cut releases exclusively through repository release workflows (never ad-hoc local tags or manual uploads).
 
