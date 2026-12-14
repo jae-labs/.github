@@ -63,9 +63,20 @@ jobs:
         id: trivy
         shell: bash
         run: |
-          set +e
-          trivy fs --timeout 20m --skip-files '**/*.dockerignore' --scanners vuln,misconfig --format json --output results.json --exit-code 0 --no-progress target 2>scan.log
-          scan_exit=$?
+          set -euo pipefail
+          config="$(mktemp "$RUNNER_TEMP/trivy-maven.XXXXXX.yaml")"
+          trap 'rm -f "$config"' EXIT
+          cat >"$config" <<'YAML'
+          scan:
+            maven:
+              mirrors:
+                - source: https://repo.maven.apache.org/maven2/
+                  targets:
+                    - https://maven-central.storage-download.googleapis.com/maven2/
+                    - https://repo.maven.apache.org/maven2/
+          YAML
+          scan_exit=0
+          trivy --config "$config" fs --timeout 20m --skip-files '**/*.dockerignore' --scanners vuln,misconfig --format json --output results.json --exit-code 0 --no-progress target 2>scan.log || scan_exit=$?
           cat scan.log
           exit "$scan_exit"
       - name: Scan explicitly configured container image
