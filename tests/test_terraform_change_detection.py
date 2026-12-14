@@ -1,4 +1,4 @@
-"""Run Terraform's PR path classifiers against synthetic Git renames."""
+"""Run Terraform's PR path classifier against synthetic Git renames."""
 import json
 import os
 from pathlib import Path
@@ -7,12 +7,12 @@ import tempfile
 import textwrap
 import unittest
 
-WORKFLOWS = Path(__file__).resolve().parents[1] / ".github/workflows"
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/reusable-ci-terraform.yml"
 MODULES = ["cloudflare", "oci"]
 
 
 class TestTerraformChangeDetection(unittest.TestCase):
-    def assert_rename(self, source, destination, expected_plan, expected_validate):
+    def assert_rename(self, source, destination, expected_validate):
         with tempfile.TemporaryDirectory() as temp_dir:
             directory = Path(temp_dir)
             home = directory / "home"
@@ -36,46 +36,38 @@ class TestTerraformChangeDetection(unittest.TestCase):
             git("commit", "-qm", "move")
             self.assertEqual(git("diff", "--name-status", f"{base}...HEAD"), f"R100\t{source}\t{destination}")
 
-            cases = (
-                ("repo-terraform-plan.yml", expected_plan, "run_plan"),
-                ("reusable-ci-terraform.yml", expected_validate, "run_validate"),
+            content = WORKFLOW.read_text(encoding="utf-8")
+            step = content.split("        id: detect\n", 1)[1]
+            run_block = step.split("run: |\n", 1)[1].split("\n          PY", 1)[0] + "\n          PY\n"
+            output = directory / "output"
+            subprocess.run(
+                ["bash", "-c", textwrap.dedent(run_block)],
+                cwd=directory,
+                env=env | {
+                    "ALL_MODULES": json.dumps(MODULES),
+                    "BASE_SHA": base,
+                    "EVENT_NAME": "pull_request",
+                    "GITHUB_OUTPUT": str(output),
+                },
+                check=True,
+                timeout=10,
             )
-            for workflow, expected, run_key in cases:
-                with self.subTest(workflow=workflow):
-                    content = (WORKFLOWS / workflow).read_text(encoding="utf-8")
-                    step = content.split("        id: detect\n", 1)[1]
-                    run_block = step.split("run: |\n", 1)[1].split("\n          PY", 1)[0] + "\n          PY\n"
-                    output = directory / "output"
-                    output.unlink(missing_ok=True)
-                    subprocess.run(
-                        ["bash", "-c", textwrap.dedent(run_block)],
-                        cwd=directory,
-                        env=env | {
-                            "ALL_MODULES": json.dumps(MODULES),
-                            "BASE_SHA": base,
-                            "EVENT_NAME": "pull_request",
-                            "GITHUB_OUTPUT": str(output),
-                        },
-                        check=True,
-                        timeout=10,
-                    )
-                    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
-                    self.assertEqual(json.loads(values["modules"]), expected)
-                    self.assertEqual(values[run_key], str(bool(expected)).lower())
-                    if "tf" in values:
-                        self.assertEqual(values["tf"], str(bool(expected)).lower())
+            values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+            self.assertEqual(json.loads(values["modules"]), expected_validate)
+            self.assertEqual(values["run_validate"], str(bool(expected_validate)).lower())
+            self.assertEqual(values["tf"], str(bool(expected_validate)).lower())
 
     def test_move_between_roots_checks_both(self):
-        self.assert_rename("cloudflare/demo.tf", "oci/demo.tf", MODULES, MODULES)
+        self.assert_rename("cloudflare/demo.tf", "oci/demo.tf", MODULES)
 
     def test_move_into_root_checks_destination(self):
-        self.assert_rename("notes/demo.txt", "oci/demo.tf", ["oci"], ["oci"])
+        self.assert_rename("notes/demo.txt", "oci/demo.tf", ["oci"])
 
     def test_move_out_of_root_checks_source(self):
-        self.assert_rename("oci/demo.tf", "notes/demo.txt", ["oci"], ["oci"])
+        self.assert_rename("oci/demo.tf", "notes/demo.txt", ["oci"])
 
     def test_non_terraform_move_stays_skipped(self):
-        self.assert_rename("notes/before.md", "notes/after.md", [], [])
+        self.assert_rename("notes/before.md", "notes/after.md", [])
 
     def test_renamed_shared_config_still_validates_all_roots(self):
-        self.assert_rename(".terraform-version", "notes/version.txt", [], MODULES)
+        self.assert_rename(".terraform-version", "notes/version.txt", MODULES)

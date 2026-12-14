@@ -33,7 +33,7 @@ Every repository and workflow in `jae-labs` follows six core principles:
 | `reusable-ci-*.yml` | Org-wide ecosystem CI & security | `reusable-ci-baseline.yml`, `reusable-ci-python.yml`, `reusable-ci-node.yml`, `reusable-ci-go.yml`, `reusable-ci-hacs.yml`, `reusable-ci-terraform.yml`, `reusable-ci-homebrew.yml`, `reusable-ci-security.yml` |
 | `reusable-cd-*.yml` | Org-wide ecosystem CD | `reusable-cd-hacs-release.yml` |
 | `reusable-ops-*.yml` | Org-wide governance, auditing & telemetry | `reusable-ops-telemetry.yml`, `reusable-ops-dependabot-automerge.yml`, `reusable-ops-dependency-review.yml`, `reusable-ops-license-report.yml`, `reusable-ops-security-advisory.yml`, `reusable-ops-security-delta.yml`, `reusable-ops-workflow-audit.yml`, `reusable-ops-link-checks.yml`, `reusable-ops-govulncheck.yml` |
-| `repo-<repo>-*.yml` | Repo-specific workflows hosted centrally | `repo-pages-deploy.yml`, `repo-tools-deploy.yml`, `repo-jobpulse-coverage.yml`, `repo-template-release.yml`, `repo-sentinel-scan.yml`, `repo-flashcards-release-build.yml`, `repo-flashcards-release-attest.yml`, `repo-terraform-apply.yml`, `repo-terraform-honeycomb-diagnose.yml` |
+| `repo-<repo>-*.yml` | Repo-specific workflows hosted centrally | `repo-pages-deploy.yml`, `repo-tools-deploy.yml`, `repo-jobpulse-coverage.yml`, `repo-template-release.yml`, `repo-sentinel-scan.yml`, `repo-flashcards-release-build.yml`, `repo-flashcards-release-attest.yml` |
 
 ## Shared Composite Actions (`.github/actions/`)
 
@@ -107,9 +107,8 @@ Use names that describe behavior or domain concepts, are easy to search, and fol
 Run the relevant checks before submitting changes.
 
 ```bash
-actionlint -ignore '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
+actionlint
 ruby tests/test_workflow_contracts.rb
-ruby tests/test_terraform_state_diagnosis.rb
 node --test .github/actions/ci-gate-results/check-results.test.mjs .github/actions/codeql-delta/compare-codeql.test.mjs
 python3 -m unittest discover -s tests -v
 ```
