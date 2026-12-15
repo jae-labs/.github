@@ -26,6 +26,34 @@ jobs:
         env:
           INVENTORY: ${{ inputs.inventory }}
         run: python3 -m sentinel inventory "$INVENTORY"
+      - name: Install Trivy for DB prefetch
+        if: steps.targets.outputs.has_targets == 'true'
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
+        with:
+          version: v0.76.2
+          cache: 'false'
+      - name: Prefetch shared scanner databases and rules
+        if: steps.targets.outputs.has_targets == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p sentinel-cache/trivy-db
+          trivy image --download-db-only --cache-dir sentinel-cache/trivy-db || echo '::warning::Trivy DB prefetch failed; jobs will fall back.'
+          if curl -fsSL --retry 3 --max-time 30 -o sentinel-cache/semgrep-rules.yml https://semgrep.dev/c/p/security-audit; then
+            digest=$(sha256sum sentinel-cache/semgrep-rules.yml | cut -d ' ' -f 1)
+            printf '%s  %s\n' "$digest" p/security-audit > sentinel-cache/semgrep-rules.sha256
+          else
+            rm -f sentinel-cache/semgrep-rules.yml sentinel-cache/semgrep-rules.sha256
+            echo '::warning::Semgrep rules prefetch failed; jobs will fall back.'
+          fi
+      - name: Upload shared scanner cache
+        if: steps.targets.outputs.has_targets == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sentinel-cache
+          path: sentinel-cache
+          if-no-files-found: warn
+          retention-days: 1
 
   scan:
     needs: inventory
@@ -46,6 +74,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version-file: .python-version
+      - name: Download shared scanner cache
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sentinel-cache
+          path: sentinel-cache
       - name: Resolve source revision
         timeout-minutes: 15
         id: clone
@@ -61,22 +95,20 @@ jobs:
           cache: 'false'
       - name: Scan dependencies and configuration
         id: trivy
+        env:
+          SKIP_DIRS: ${{ toJSON(matrix.target.skip_dirs) }}
         shell: bash
         run: |
           set -euo pipefail
-          config="$(mktemp "$RUNNER_TEMP/trivy-maven.XXXXXX.yaml")"
-          trap 'rm -f "$config"' EXIT
-          cat >"$config" <<'YAML'
-          scan:
-            maven:
-              mirrors:
-                - source: https://repo.maven.apache.org/maven2/
-                  targets:
-                    - https://maven-central.storage-download.googleapis.com/maven2/
-                    - https://repo.maven.apache.org/maven2/
-          YAML
+          args=(--offline-scan --timeout 20m --skip-files '**/*.dockerignore' --scanners 'vuln,misconfig' --format json --output results.json --exit-code 0 --no-progress)
+          if [[ -f sentinel-cache/trivy-db/db/trivy.db ]]; then
+            args=(--cache-dir sentinel-cache/trivy-db "${args[@]}" --skip-db-update)
+          fi
+          while IFS= read -r dir; do
+            [[ -n "$dir" ]] && args+=(--skip-dirs "target/$dir")
+          done < <(python3 -c 'import json, os; print("\n".join(json.loads(os.environ.get("SKIP_DIRS") or "[]")))')
           scan_exit=0
-          trivy --config "$config" fs --timeout 20m --skip-files '**/*.dockerignore' --scanners vuln,misconfig --format json --output results.json --exit-code 0 --no-progress target 2>scan.log || scan_exit=$?
+          trivy fs "${args[@]}" target 2>scan.log || scan_exit=$?
           cat scan.log
           exit "$scan_exit"
       - name: Scan explicitly configured container image
@@ -88,16 +120,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          args=()
+          args=(--timeout 20m --image-src remote --scanners vuln --format json --output image-results.json --exit-code 0 --no-progress)
+          if [[ -f sentinel-cache/trivy-db/db/trivy.db ]]; then
+            args=(--cache-dir sentinel-cache/trivy-db "${args[@]}" --skip-db-update)
+          fi
           if [[ -n "$IMAGE_PLATFORM" ]]; then args+=(--platform "$IMAGE_PLATFORM"); fi
-          trivy image --timeout 20m --image-src remote --scanners vuln --format json --output image-results.json --exit-code 0 --no-progress "${args[@]}" "$IMAGE_REF" 2>image-scan.log
-      - name: Install Semgrep
+          trivy image "${args[@]}" "$IMAGE_REF" 2>image-scan.log
+      - name: Set up uv
+        if: ${{ always() && steps.clone.outcome == 'success' }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          enable-cache: false
+      - name: Install Python scanners
         id: semgrep_install
         if: ${{ always() && steps.clone.outcome == 'success' }}
-        run: python3 -m pip install 'semgrep==1.185.0'
+        run: uv pip install --system 'semgrep==1.185.0' 'bandit==1.9.4' --group runtime
       - name: Scan source code with Semgrep
         id: semgrep
         if: ${{ always() && steps.clone.outcome == 'success' && steps.semgrep_install.outcome == 'success' }}
+        env:
+          SKIP_DIRS: ${{ toJSON(matrix.target.skip_dirs) }}
         shell: bash
         run: |
           set -euo pipefail
@@ -106,10 +148,19 @@ jobs:
           sarif="$RUNNER_TEMP/semgrep-raw.sarif"
           rules="$RUNNER_TEMP/semgrep-rules.yml"
           trap 'rm -f "$raw" "$log" "$sarif" "$rules"' EXIT
-          curl -fsSL --retry 3 --max-time 30 -o "$rules" https://semgrep.dev/c/p/security-audit
-          digest=$(sha256sum "$rules" | cut -d ' ' -f 1)
-          printf '%s  %s\n' "$digest" p/security-audit > semgrep-rules.sha256
-          if ! timeout 20m semgrep scan --config "$rules" --no-rewrite-rule-ids --disable-nosem --metrics=off --disable-version-check --no-git-ignore --json --output "$raw" --sarif-output "$sarif" target 2>"$log"; then
+          if [[ -s sentinel-cache/semgrep-rules.yml && -s sentinel-cache/semgrep-rules.sha256 ]]; then
+            cp sentinel-cache/semgrep-rules.yml "$rules"
+            cp sentinel-cache/semgrep-rules.sha256 semgrep-rules.sha256
+          else
+            curl -fsSL --retry 3 --max-time 30 -o "$rules" https://semgrep.dev/c/p/security-audit
+            digest=$(sha256sum "$rules" | cut -d ' ' -f 1)
+            printf '%s  %s\n' "$digest" p/security-audit > semgrep-rules.sha256
+          fi
+          exclude_args=()
+          while IFS= read -r dir; do
+            [[ -n "$dir" ]] && exclude_args+=(--exclude "$dir")
+          done < <(python3 -c 'import json, os; print("\n".join(json.loads(os.environ.get("SKIP_DIRS") or "[]")))')
+          if ! timeout 20m semgrep scan --config "$rules" --no-rewrite-rule-ids --disable-nosem --metrics=off --disable-version-check --no-git-ignore "${exclude_args[@]}" --json --output "$raw" --sarif-output "$sarif" target 2>"$log"; then
             echo 'Semgrep failed; scanner output withheld because it may contain source text.' >&2
             exit 1
           fi
@@ -126,9 +177,6 @@ jobs:
           echo 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  '"$RUNNER_TEMP/osv-scanner" | sha256sum --check
           chmod +x "$RUNNER_TEMP/osv-scanner"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Install Bandit
-        if: ${{ always() && steps.clone.outcome == 'success' }}
-        run: python3 -m pip install 'bandit==1.9.4'
       - name: Install Hadolint
         if: ${{ always() && steps.clone.outcome == 'success' }}
         shell: bash
@@ -144,9 +192,8 @@ jobs:
         if: ${{ always() && steps.clone.outcome == 'success' }}
         env:
           OSV_RESOLVE: ${{ toJSON(matrix.target.osv_resolve) }}
-        run: |
-          python3 -m pip install --group runtime
-          python3 -m sentinel specialized target
+          SKIP_DIRS: ${{ toJSON(matrix.target.skip_dirs) }}
+        run: python3 -m sentinel specialized target
       - name: Export sanitized SARIF
         if: ${{ always() && steps.clone.outcome == 'success' }}
         timeout-minutes: 5
@@ -202,7 +249,7 @@ jobs:
             osv.sarif
             bandit.sarif
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
 
   summary:
     name: Combined scan
@@ -229,18 +276,46 @@ jobs:
         if: needs.inventory.outputs.has_targets == 'true'
         shell: bash
         run: |
-          if ! curl --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 120 -o cisa-kev.json https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json; then
-            echo 'CISA primary feed unavailable; trying its official GitHub mirror.'
-            if ! curl --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 120 -o cisa-kev.json https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json; then
-              rm -f cisa-kev.json
-              echo '::warning::CISA catalog download failed; exploitation status will be unknown.'
+          set -euo pipefail
+          catalog=cisa-kev.json
+          rm -f "$catalog"
+          tmp=$(mktemp ./kev.XXXXXXXX)
+          trap 'rm -f "$tmp"' EXIT
+          for feed in \
+            https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json \
+            https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json
+          do
+            if timeout 80s curl --fail --location --silent --show-error \
+              --retry 3 --retry-max-time 45 --connect-timeout 10 --max-time 30 \
+              --output "$tmp" "$feed" &&
+              jq -se 'length == 1 and (.[0] |
+                (.dateReleased | type == "string" and length > 0) and
+                (.vulnerabilities | type == "array" and length > 0 and
+                  all(.[]; .cveID | test("^CVE-[0-9]{4}-[0-9]{4,}$"; "i"))))' "$tmp" >/dev/null 2>&1
+            then
+              mv "$tmp" "$catalog"
+              exit 0
             fi
+            echo "::warning::CISA catalog unavailable or invalid from ${feed%%/sites/*}"
+          done
+          echo '::warning::CISA catalog unavailable. Exploitation status will be unknown.'
+      - name: Download EPSS catalog
+        if: needs.inventory.outputs.has_targets == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! timeout 45s curl --fail --location --silent --show-error \
+            --retry 2 --connect-timeout 10 --max-time 30 \
+            --output epss.csv.gz https://epss.empiricalsecurity.com/epss_scores-current.csv.gz
+          then
+            rm -f epss.csv.gz
+            echo '::warning::EPSS catalog unavailable; EPSS prioritization will be omitted.'
           fi
       - name: Combine reports
         id: aggregate
         env:
           INVENTORY: ${{ inputs.inventory }}
-        run: python3 -m sentinel aggregate "$INVENTORY" scan-artifacts --cisa-catalog cisa-kev.json
+        run: python3 -m sentinel aggregate "$INVENTORY" scan-artifacts --cisa-catalog cisa-kev.json --epss-catalog epss.csv.gz
       - name: Upload combined report
         if: ${{ !cancelled() && (steps.aggregate.outcome == 'success' || steps.aggregate.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -248,4 +323,14 @@ jobs:
           name: combined-report
           path: combined-report.md
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
+      - name: Upload coverage metadata
+        if: ${{ !cancelled() && (steps.aggregate.outcome == 'success' || steps.aggregate.outcome == 'failure') && hashFiles('manifest.json', 'combined-report.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sentinel-coverage
+          path: |
+            manifest.json
+            combined-report.json
+          if-no-files-found: error
+          retention-days: 7
