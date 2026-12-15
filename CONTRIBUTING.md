@@ -50,7 +50,7 @@ Because this guide applies across `jae-labs` repositories, check the target repo
 
 1. **Fork and branch:** Fork the repository and create a branch from `main` (e.g., `git checkout -b fix/short-description`).
 2. **Make your changes:** Follow the repository's coding style, keep commits focused, and add or update tests as needed.
-3. **Verify locally:** Run the repository's test suite and linters to confirm everything passes without new warnings.
+3. **Verify locally:** Run `make ci` where available, or follow the project's documented checks. Use `make lint` and `make test` for focused checks when the project defines them.
 4. **Open a pull request:** Fill out the [pull request template](.github/pull_request_template.md), explain *what* changed and *why*, and link the related issue (e.g., `Fixes #123`).
 5. **Check CI:** Ensure all automated CI checks pass before requesting a review.
 
