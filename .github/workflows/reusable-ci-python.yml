@@ -129,16 +129,12 @@ jobs:
     with:
       bandit: ${{ inputs.bandit }}
       codeql-languages: ${{ inputs.codeql-languages }}
-
-  dependency-review:
-    name: Dependency review
-    if: ${{ inputs.dependency-review && github.event_name == 'pull_request' }}
-    uses: ./.github/workflows/reusable-ops-dependency-review.yml
+      dependency-review: ${{ inputs.dependency-review }}
 
   ci-gate:
     name: CI Gate
     if: ${{ always() }}
-    needs: [changes, checks, security, dependency-review]
+    needs: [changes, checks, security]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -150,13 +146,11 @@ jobs:
             {
               "changes": "success",
               "checks": "${{ needs.changes.outputs.code == 'true' && 'success' || 'skipped' }}",
-              "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "dependency-review": "${{ inputs.dependency-review && github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+              "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
             }
           actual: >-
             {
               "changes": "${{ needs.changes.result }}",
               "checks": "${{ needs.checks.result }}",
-              "security": "${{ needs.security.result }}",
-              "dependency-review": "${{ needs.dependency-review.result }}"
+              "security": "${{ needs.security.result }}"
             }

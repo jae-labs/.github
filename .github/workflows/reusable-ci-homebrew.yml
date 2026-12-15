@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   checks:
@@ -225,6 +226,7 @@ jobs:
     uses: ./.github/workflows/reusable-ci-security.yml
     with:
       codeql-languages: ${{ inputs.codeql-languages }}
+      dependency-review: false
 
   ci-gate:
     name: CI Gate

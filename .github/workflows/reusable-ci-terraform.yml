@@ -180,15 +180,10 @@ jobs:
     with:
       codeql-languages: ${{ inputs.codeql-languages }}
 
-  dependency-review:
-    name: Dependency review
-    if: github.event_name == 'pull_request'
-    uses: ./.github/workflows/reusable-ops-dependency-review.yml
-
   ci-gate:
     name: CI Gate
     if: ${{ always() }}
-    needs: [changes, tf-fmt, tf-tflint, tf-validate, tf-misconfig, security, dependency-review]
+    needs: [changes, tf-fmt, tf-tflint, tf-validate, tf-misconfig, security]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -203,8 +198,7 @@ jobs:
               "tf-tflint": "${{ needs.changes.outputs.tf == 'true' && 'success' || 'skipped' }}",
               "tf-validate": "${{ needs.changes.outputs.run_validate == 'true' && 'success' || 'skipped' }}",
               "tf-misconfig": "${{ github.event_name == 'pull_request' && needs.changes.outputs.tf == 'true' && 'success' || 'skipped' }}",
-              "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
-              "dependency-review": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+              "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
             }
           actual: >-
             {
@@ -213,6 +207,5 @@ jobs:
               "tf-tflint": "${{ needs.tf-tflint.result }}",
               "tf-validate": "${{ needs.tf-validate.result }}",
               "tf-misconfig": "${{ needs.tf-misconfig.result }}",
-              "security": "${{ needs.security.result }}",
-              "dependency-review": "${{ needs.dependency-review.result }}"
+              "security": "${{ needs.security.result }}"
             }

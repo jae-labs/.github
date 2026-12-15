@@ -19,9 +19,14 @@ on:
         description: Timeout for each CodeQL comparison.
         type: number
         default: 18
+      dependency-review:
+        description: Run dependency review on pull requests.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   changes:
@@ -133,10 +138,26 @@ jobs:
           base-sha: ${{ github.event.pull_request.base.sha }}
           candidate-sha: ${{ github.sha }}
 
+  dependency-review:
+    name: Dependency review
+    if: ${{ inputs.dependency-review && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Run dependency review
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: on-failure
+
   ci-gate:
     name: Security Checks
     if: ${{ always() }}
-    needs: [changes, security-delta, pr-advisories, workflow-audit, codeql-delta, stable-releases]
+    needs: [changes, security-delta, pr-advisories, workflow-audit, codeql-delta, stable-releases, dependency-review]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -151,7 +172,8 @@ jobs:
               "security-delta": "success",
               "pr-advisories": "success",
               "workflow-audit": "${{ needs.changes.outputs.workflow_audit == 'true' && 'success' || 'skipped' }}",
-              "codeql-delta": "${{ needs.changes.outputs.run_codeql == 'true' && 'success' || 'skipped' }}"
+              "codeql-delta": "${{ needs.changes.outputs.run_codeql == 'true' && 'success' || 'skipped' }}",
+              "dependency-review": "${{ inputs.dependency-review && github.event_name == 'pull_request' && 'success' || 'skipped' }}"
             }
           actual: >-
             {
@@ -160,5 +182,6 @@ jobs:
               "security-delta": "${{ needs.security-delta.result }}",
               "pr-advisories": "${{ needs.pr-advisories.result }}",
               "workflow-audit": "${{ needs.workflow-audit.result }}",
-              "codeql-delta": "${{ needs.codeql-delta.result }}"
+              "codeql-delta": "${{ needs.codeql-delta.result }}",
+              "dependency-review": "${{ needs.dependency-review.result }}"
             }
