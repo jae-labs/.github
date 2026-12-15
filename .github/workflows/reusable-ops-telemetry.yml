@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 3
     steps:
       - name: Publish workflow and job events to Honeycomb
-        uses: jae-labs/.github/.github/actions/publish-telemetry@7b648024137ca8c36a4cb8b04821e6e31f35d973
+        uses: jae-labs/.github/.github/actions/publish-telemetry@e95e45ddf201e98ccb4c70814dc6dcb98af9aa39
         env:
           HONEYCOMB_API_KEY: ${{ secrets.HONEYCOMB_API_KEY }}
           GH_TOKEN: ${{ github.token }}
