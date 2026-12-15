@@ -11,6 +11,14 @@ on:
         description: Check tracked Python source files for high-severity issues.
         type: boolean
         default: true
+      govulncheck:
+        description: Check tracked Go modules for known vulnerabilities.
+        type: boolean
+        default: true
+      go-version-file:
+        description: Path to go.mod file. Defaults to the first tracked go.mod file.
+        type: string
+        default: ''
 
 permissions: {}
 
@@ -127,6 +135,87 @@ jobs:
           if (( count > 0 )); then
             echo '::warning::High-severity Bandit findings require private review.'
           fi
+
+  go:
+    permissions:
+      contents: read
+    name: Go security (advisory)
+    if: inputs.govulncheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Check for tracked Go modules
+        id: detect-go
+        env:
+          GO_VERSION_FILE: ${{ inputs.go-version-file }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mods_file=$(mktemp "$RUNNER_TEMP/go-mods.XXXXXX")
+          trap 'rm -f -- "$mods_file"' EXIT
+          git ls-files -z -- ':(glob)**/go.mod' > "$mods_file"
+          valid=()
+          while IFS= read -r -d '' path; do
+            if [[ -f "$path" && ! -L "$path" && "$path" != *$'\n'* ]]; then
+              valid+=("$path")
+            fi
+          done < "$mods_file"
+          if (( ${#valid[@]} == 0 )); then
+            printf 'has_go=false\n' >> "$GITHUB_OUTPUT"
+            printf '### Go security\n\nNo tracked Go modules found; govulncheck skipped.\n' >> "$GITHUB_STEP_SUMMARY"
+          else
+            go_mod="${GO_VERSION_FILE:-${valid[0]}}"
+            if [[ ! -f "$go_mod" || -L "$go_mod" || "$go_mod" == *$'\n'* ]]; then
+              echo "::error::Configured go-version-file not found: $go_mod" >&2
+              exit 1
+            fi
+            printf 'has_go=true\n' >> "$GITHUB_OUTPUT"
+            printf 'go_mod=%s\n' "$go_mod" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Go
+        if: steps.detect-go.outputs.has_go == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: ${{ steps.detect-go.outputs.go_mod }}
+          cache: true
+
+      - name: Run pinned govulncheck
+        if: steps.detect-go.outputs.has_go == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mods_file=$(mktemp "$RUNNER_TEMP/go-mods.XXXXXX")
+          trap 'rm -f -- "$mods_file"' EXIT
+          GOBIN="$RUNNER_TEMP" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          git ls-files -z -- ':(glob)**/go.mod' > "$mods_file"
+          findings=0
+          scanned=0
+          while IFS= read -r -d '' mod; do
+            if [[ ! -f "$mod" || -L "$mod" ]]; then
+              continue
+            fi
+            mod_dir=$(dirname "$mod")
+            status=0
+            (cd "$mod_dir" && "$RUNNER_TEMP/govulncheck" ./...) || status=$?
+            case "$status" in
+              0) ;;
+              3)
+                findings=$((findings + 1))
+                echo "::warning::Govulncheck reported findings in $mod_dir; review the scan output."
+                ;;
+              *) exit "$status" ;;
+            esac
+            scanned=$((scanned + 1))
+          done < "$mods_file"
+          printf '### Go security\n\nModules scanned: **%s**. Modules with govulncheck findings: **%s**.\n' "$scanned" "$findings" >> "$GITHUB_STEP_SUMMARY"
 
   license-report:
     permissions:

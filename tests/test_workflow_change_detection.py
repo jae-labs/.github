@@ -9,16 +9,16 @@ import unittest
 WORKFLOWS_DIR = Path(__file__).resolve().parents[1] / ".github/workflows"
 
 
-def load_detect_script(workflow_name: str, job_name: str = "changes") -> str:
+def load_detect_script(workflow_name: str, job_name: str = "changes", step_id: str = "detect") -> str:
     workflow_path = WORKFLOWS_DIR / workflow_name
     ruby = (
         "require 'yaml'; "
         "wf = YAML.safe_load_file(ARGV[0]); "
-        "step = wf.fetch('jobs').fetch(ARGV[1]).fetch('steps').find { |s| s['id'] == 'detect' }; "
+        "step = wf.fetch('jobs').fetch(ARGV[1]).fetch('steps').find { |s| s['id'] == ARGV[2] }; "
         "abort('missing detect step') unless step && step['run']; "
         "print step['run']"
     )
-    return subprocess.check_output(["ruby", "-e", ruby, str(workflow_path), job_name], text=True)
+    return subprocess.check_output(["ruby", "-e", ruby, str(workflow_path), job_name, step_id], text=True)
 
 
 class TestWorkflowChangeDetection(unittest.TestCase):
@@ -30,6 +30,7 @@ class TestWorkflowChangeDetection(unittest.TestCase):
         "node": load_detect_script("reusable-ci-node.yml"),
         "security": load_detect_script("reusable-ci-security.yml"),
         "jobpulse": load_detect_script("repo-jobpulse-ci.yml"),
+        "advisories_go": load_detect_script("reusable-ops-advisories.yml", "go", "detect-go"),
     }
 
     def setUp(self):
@@ -83,7 +84,7 @@ class TestWorkflowChangeDetection(unittest.TestCase):
             self.commit_file(path)
 
             self.assertEqual(self.detect("baseline")["code"], "false", path)
-            self.assertEqual(self.detect("go"), {"code": "false", "go": "false"}, path)
+            self.assertEqual(self.detect("go"), {"code": "false"}, path)
             self.assertEqual(self.detect("hacs"), {"code": "false", "integration": "false"}, path)
             self.assertEqual(self.detect("homebrew")["code"], "false", path)
             self.assertEqual(self.detect("node"), {"code": "false", "browser": "false"}, path)
@@ -93,6 +94,7 @@ class TestWorkflowChangeDetection(unittest.TestCase):
             self.assertEqual(json.loads(sec["codeql_languages"]), [], path)
             self.assertEqual(sec["run_codeql"], "false", path)
             self.assertEqual(sec["python"], "false", path)
+            self.assertEqual(sec["go"], "false", path)
             self.assertEqual(sec["dependencies"], "false", path)
 
             jp = self.detect("jobpulse")
@@ -109,18 +111,21 @@ class TestWorkflowChangeDetection(unittest.TestCase):
             self.commit_file(dep)
             sec = self.detect("security", extra_env={"CODEQL_LANGUAGES": all_langs})
             self.assertEqual(sec["dependencies"], "true", dep)
+            self.assertEqual(sec["go"], "true" if dep == "go.mod" else "false", dep)
 
         self.base = self.git("rev-parse", "HEAD").strip()
         self.commit_file(".github/actions/check/action.yml")
         sec = self.detect("security", extra_env={"CODEQL_LANGUAGES": all_langs})
         self.assertEqual(sec["workflow_audit"], "true")
         self.assertEqual(sec["dependencies"], "true")
+        self.assertEqual(sec["go"], "false")
         self.assertEqual(json.loads(sec["codeql_languages"]), ["actions"])
 
         self.base = self.git("rev-parse", "HEAD").strip()
         self.commit_file("src/locales/en/translation.json", "{}\n")
         sec = self.detect("security", extra_env={"CODEQL_LANGUAGES": all_langs})
         self.assertEqual(sec["dependencies"], "false")
+        self.assertEqual(sec["go"], "false")
 
         self.base = self.git("rev-parse", "HEAD").strip()
         self.commit_file("src/app.ts")
@@ -129,6 +134,19 @@ class TestWorkflowChangeDetection(unittest.TestCase):
         self.assertEqual(json.loads(sec["codeql_languages"]), ["javascript", "python", "swift"])
         self.assertEqual(sec["run_codeql"], "true")
         self.assertEqual(sec["python"], "true")
+        self.assertEqual(sec["go"], "false")
+
+        self.base = self.git("rev-parse", "HEAD").strip()
+        self.commit_file("scripts/smoke_release.py")
+        sec = self.detect("security", extra_env={"CODEQL_LANGUAGES": all_langs})
+        self.assertEqual(sec["python"], "true")
+        self.assertEqual(sec["go"], "false")
+
+        self.base = self.git("rev-parse", "HEAD").strip()
+        self.commit_file("cmd/app/main.go")
+        sec = self.detect("security", extra_env={"CODEQL_LANGUAGES": all_langs})
+        self.assertEqual(sec["go"], "true")
+        self.assertEqual(sec["python"], "false")
 
         with self.assertRaises(subprocess.CalledProcessError):
             self.detect("security", extra_env={"CODEQL_LANGUAGES": '["../bad"]'})
@@ -160,11 +178,59 @@ class TestWorkflowChangeDetection(unittest.TestCase):
 
         self.base = self.git("rev-parse", "HEAD").strip()
         self.commit_file("scripts/smoke_release.py")
-        self.assertEqual(self.detect("go"), {"code": "true", "go": "false"})
+        self.assertEqual(self.detect("go"), {"code": "true"})
 
         self.base = self.git("rev-parse", "HEAD").strip()
         self.commit_file("cmd/app/main.go")
-        self.assertEqual(self.detect("go"), {"code": "true", "go": "true"})
+        self.assertEqual(self.detect("go"), {"code": "true"})
+
+    def test_advisories_detect_go_modules(self):
+        runner_temp = self.directory / ".runner-temp"
+        runner_temp.mkdir()
+        summary = self.directory / ".step-summary.md"
+
+        no_go = self.detect(
+            "advisories_go",
+            extra_env={
+                "GO_VERSION_FILE": "",
+                "RUNNER_TEMP": str(runner_temp),
+                "GITHUB_STEP_SUMMARY": str(summary),
+            },
+        )
+        self.assertEqual(no_go, {"has_go": "false"})
+        self.assertIn("No tracked Go modules found", summary.read_text(encoding="utf-8"))
+
+        self.commit_file("sub/go.mod", "module example.invalid/sub\n\ngo 1.24\n")
+        nested_go = self.detect(
+            "advisories_go",
+            extra_env={
+                "GO_VERSION_FILE": "",
+                "RUNNER_TEMP": str(runner_temp),
+                "GITHUB_STEP_SUMMARY": str(summary),
+            },
+        )
+        self.assertEqual(nested_go, {"has_go": "true", "go_mod": "sub/go.mod"})
+
+        self.commit_file("go.mod", "module example.invalid/root\n\ngo 1.24\n")
+        root_go = self.detect(
+            "advisories_go",
+            extra_env={
+                "GO_VERSION_FILE": "",
+                "RUNNER_TEMP": str(runner_temp),
+                "GITHUB_STEP_SUMMARY": str(summary),
+            },
+        )
+        self.assertEqual(root_go, {"has_go": "true", "go_mod": "go.mod"})
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.detect(
+                "advisories_go",
+                extra_env={
+                    "GO_VERSION_FILE": "missing/go.mod",
+                    "RUNNER_TEMP": str(runner_temp),
+                    "GITHUB_STEP_SUMMARY": str(summary),
+                },
+            )
 
     def test_jobpulse_purpose_directories_and_fail_closed(self):
         cases = [
@@ -220,6 +286,7 @@ class TestWorkflowChangeDetection(unittest.TestCase):
         sec_ci = self.detect("security", extra_env={"CODEQL_LANGUAGES": '["actions"]'})
         self.assertEqual(sec_ci["workflow_audit"], "true")
         self.assertEqual(sec_ci["dependencies"], "true")
+        self.assertEqual(sec_ci["go"], "true")
         self.assertEqual(sec_ci["run_codeql"], "true")
 
         # workflow_dispatch -> full=true even with docs-only recent change
