@@ -89,13 +89,10 @@ jobs:
     with:
       bandit: ${{ inputs.bandit }}
 
-  pr-security-advisory:
-    uses: ./.github/workflows/reusable-ops-security-advisory.yml
+  pr-advisories:
+    uses: ./.github/workflows/reusable-ops-advisories.yml
     with:
       bandit: ${{ inputs.bandit }}
-
-  pr-license-report:
-    uses: ./.github/workflows/reusable-ops-license-report.yml
 
   workflow-audit:
     needs: [changes]
@@ -139,7 +136,7 @@ jobs:
   ci-gate:
     name: Security Checks
     if: ${{ always() }}
-    needs: [changes, security-delta, pr-security-advisory, pr-license-report, workflow-audit, codeql-delta, stable-releases]
+    needs: [changes, security-delta, pr-advisories, workflow-audit, codeql-delta, stable-releases]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -152,8 +149,7 @@ jobs:
               "changes": "success",
               "stable-releases": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
               "security-delta": "success",
-              "pr-security-advisory": "success",
-              "pr-license-report": "success",
+              "pr-advisories": "success",
               "workflow-audit": "${{ needs.changes.outputs.workflow_audit == 'true' && 'success' || 'skipped' }}",
               "codeql-delta": "${{ needs.changes.outputs.run_codeql == 'true' && 'success' || 'skipped' }}"
             }
@@ -162,8 +158,7 @@ jobs:
               "changes": "${{ needs.changes.result }}",
               "stable-releases": "${{ needs.stable-releases.result }}",
               "security-delta": "${{ needs.security-delta.result }}",
-              "pr-security-advisory": "${{ needs.pr-security-advisory.result }}",
-              "pr-license-report": "${{ needs.pr-license-report.result }}",
+              "pr-advisories": "${{ needs.pr-advisories.result }}",
               "workflow-audit": "${{ needs.workflow-audit.result }}",
               "codeql-delta": "${{ needs.codeql-delta.result }}"
             }

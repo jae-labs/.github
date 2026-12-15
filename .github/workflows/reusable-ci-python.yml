@@ -27,10 +27,6 @@ on:
         description: Run project checks when only documentation or metadata changes.
         type: boolean
         default: false
-      docs-links:
-        description: Run local documentation link checks.
-        type: boolean
-        default: false
       bandit:
         description: Run Python Bandit checks in security gate.
         type: boolean
@@ -126,13 +122,6 @@ jobs:
           MAKE_TARGET: ${{ inputs.make-target }}
         run: make "$MAKE_TARGET"
 
-  docs-links:
-    name: Documentation links
-    if: inputs.docs-links
-    uses: ./.github/workflows/reusable-ops-link-checks.yml
-    with:
-      mode: local
-
   security:
     name: Security
     if: github.event_name == 'pull_request'
@@ -149,7 +138,7 @@ jobs:
   ci-gate:
     name: CI Gate
     if: ${{ always() }}
-    needs: [changes, checks, docs-links, security, dependency-review]
+    needs: [changes, checks, security, dependency-review]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -161,7 +150,6 @@ jobs:
             {
               "changes": "success",
               "checks": "${{ needs.changes.outputs.code == 'true' && 'success' || 'skipped' }}",
-              "docs-links": "${{ inputs.docs-links && 'success' || 'skipped' }}",
               "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
               "dependency-review": "${{ inputs.dependency-review && github.event_name == 'pull_request' && 'success' || 'skipped' }}"
             }
@@ -169,7 +157,6 @@ jobs:
             {
               "changes": "${{ needs.changes.result }}",
               "checks": "${{ needs.checks.result }}",
-              "docs-links": "${{ needs.docs-links.result }}",
               "security": "${{ needs.security.result }}",
               "dependency-review": "${{ needs.dependency-review.result }}"
             }
