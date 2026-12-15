@@ -1,13 +1,3 @@
 ---
-glob_matcher: doublestar
-
-pre-commit:
-  jobs:
-    - name: markdown-lint
-      glob: "**/*.md"
-      run: markdownlint-cli2 {staged_files}
-    - name: github-actions-lint
-      glob: ".github/workflows/*.{yml,yaml}"
-      run: actionlint {staged_files}
-    - name: secrets-scan
-      run: gitleaks protect --staged --redact --verbose
+extends:
+  - lefthook/base.yml
