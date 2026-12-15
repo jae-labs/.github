@@ -142,3 +142,13 @@ profiles.each do |name|
 end
 
 puts "Workflow contract checks passed (#{profiles.size} reusable-ci profiles)."
+
+summary = load_workflow('repo-sentinel-scan.yml').fetch('jobs').fetch('summary')
+uploads = summary.fetch('steps').select { |step| step['uses'].to_s.start_with?('actions/upload-artifact@') }
+legacy, metadata = uploads
+abort 'Keep the evaluator artifact unchanged' unless legacy.dig('with', 'name') == 'combined-report' &&
+  legacy.dig('with', 'path') == 'combined-report.md'
+abort 'Expected separate coverage files' unless metadata.dig('with', 'name') == 'sentinel-coverage' &&
+  metadata.dig('with', 'path').split == %w[manifest.json combined-report.json]
+abort 'Support older callers and incomplete reports' unless metadata.fetch('if').include?('hashFiles') &&
+  metadata.fetch('if').include?("steps.aggregate.outcome == 'failure'")
