@@ -1,4 +1,6 @@
 ---
+glob_matcher: doublestar
+
 pre-commit:
   jobs:
     - name: markdown-lint
