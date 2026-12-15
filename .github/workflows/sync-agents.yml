@@ -1,0 +1,67 @@
+name: Sync org AGENTS.md
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - AGENTS.md
+      - .github/scripts/sync_agents.py
+      - .github/workflows/sync-agents.yml
+  workflow_dispatch:
+    inputs:
+      repos:
+        description: Optional comma-separated target repository names
+        type: string
+        default: ""
+      dry_run:
+        description: Report changes without pushing branches or opening pull requests
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: sync-agents-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync AGENTS.md across org
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Sync AGENTS.md to organization repositories
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          REPOS: ${{ inputs.repos || '' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "GH_TOKEN secret is required for cross-repository AGENTS.md sync." >&2
+            exit 1
+          fi
+          gh auth setup-git
+          args=(
+            sync-org
+            --source AGENTS.md
+            --org jae-labs
+            --source-sha "$SOURCE_SHA"
+            --auto-merge
+          )
+          if [[ -n "$REPOS" ]]; then
+            args+=(--repos "$REPOS")
+          fi
+          if [[ "$DRY_RUN" == true ]]; then
+            args+=(--dry-run)
+          fi
+          python3 .github/scripts/sync_agents.py "${args[@]}"
