@@ -39,7 +39,6 @@ jobs:
       contents: read
     outputs:
       code: ${{ steps.detect.outputs.code }}
-      go: ${{ steps.detect.outputs.go }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -73,10 +72,8 @@ jobs:
             full=true
           fi
           code=false
-          go=false
           if [[ "$full" == true ]]; then
             code=true
-            go=true
           else
             if changed . \
               ':(exclude,icase,glob)**/*.md' ':(exclude,icase,glob)**/*.markdown' \
@@ -85,22 +82,14 @@ jobs:
               changed ':(glob)cmd/**' ':(glob)internal/**' ':(glob)tests/**' ':(glob)testdata/**'; then
               code=true
             fi
-            if changed ':(glob)**/*.go' ':(glob)**/go.mod' ':(glob)**/go.sum' ':(glob)**/go.work'; then
-              go=true
-            fi
           fi
-          {
-            printf 'code=%s\n' "$code"
-            printf 'go=%s\n' "$go"
-          } >> "$GITHUB_OUTPUT"
+          printf 'code=%s\n' "$code" >> "$GITHUB_OUTPUT"
       - name: Validate mandatory decisions
         shell: bash
         env:
           PLAN_CODE: ${{ steps.detect.outputs.code }}
-          PLAN_GO: ${{ steps.detect.outputs.go }}
         run: |
           [[ "$PLAN_CODE" =~ ^(true|false)$ ]]
-          [[ "$PLAN_GO" =~ ^(true|false)$ ]]
 
   checks:
     permissions:
@@ -134,39 +123,6 @@ jobs:
           MAKE_TARGET: ${{ inputs.make-target }}
         run: make "$MAKE_TARGET"
 
-  govulncheck:
-    permissions:
-      contents: read
-    name: Go vulnerability check (advisory)
-    needs: [changes]
-    if: ${{ inputs.govulncheck && github.event_name == 'pull_request' && needs.changes.outputs.go == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      GOTOOLCHAIN: local
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: ${{ inputs.go-version-file }}
-          cache: true
-
-      - name: Run pinned govulncheck
-        shell: bash
-        run: |
-          set -euo pipefail
-          GOBIN="$RUNNER_TEMP" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-          status=0
-          "$RUNNER_TEMP/govulncheck" ./... || status=$?
-          case "$status" in
-            0) ;;
-            3) echo "::warning::Govulncheck reported findings; review the scan output." ;;
-            *) exit "$status" ;;
-          esac
-
   security:
     permissions:
       contents: read
@@ -177,11 +133,13 @@ jobs:
     with:
       codeql-languages: ${{ inputs.codeql-languages }}
       dependency-review: ${{ inputs.dependency-review }}
+      govulncheck: ${{ inputs.govulncheck }}
+      go-version-file: ${{ inputs.go-version-file }}
 
   ci-gate:
     name: Stack Checks
     if: ${{ always() }}
-    needs: [changes, checks, govulncheck, security]
+    needs: [changes, checks, security]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -193,13 +151,11 @@ jobs:
             {
               "changes": "success",
               "checks": "${{ needs.changes.outputs.code == 'true' && 'success' || 'skipped' }}",
-              "govulncheck": "${{ inputs.govulncheck && github.event_name == 'pull_request' && needs.changes.outputs.go == 'true' && 'success' || 'skipped' }}",
               "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
             }
           actual: >-
             {
               "changes": "${{ needs.changes.result }}",
               "checks": "${{ needs.checks.result }}",
-              "govulncheck": "${{ needs.govulncheck.result }}",
               "security": "${{ needs.security.result }}"
             }

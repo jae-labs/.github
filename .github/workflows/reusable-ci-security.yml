@@ -23,6 +23,14 @@ on:
         description: Run dependency review on pull requests.
         type: boolean
         default: true
+      govulncheck:
+        description: Run Go govulncheck advisory checks when Go files change.
+        type: boolean
+        default: true
+      go-version-file:
+        description: Path to go.mod file for govulncheck.
+        type: string
+        default: ''
 
 permissions: {}
 
@@ -38,6 +46,7 @@ jobs:
       codeql_languages: ${{ steps.detect.outputs.codeql_languages }}
       run_codeql: ${{ steps.detect.outputs.run_codeql }}
       python: ${{ steps.detect.outputs.python }}
+      go: ${{ steps.detect.outputs.go }}
       dependencies: ${{ steps.detect.outputs.dependencies }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -78,10 +87,12 @@ jobs:
           fi
           workflow_audit=false
           python=false
+          go=false
           dependencies=false
           if [[ "$full" == true ]]; then
             workflow_audit=true
             python=true
+            go=true
             dependencies=true
             codeql_languages=$(jq -c . <<< "$CODEQL_LANGUAGES")
           else
@@ -99,7 +110,6 @@ jobs:
               ':(glob)**/package.json' ':(glob)**/package-lock.json' ':(glob)**/pnpm-lock.yaml' ':(glob)**/.nvmrc'; then
               js=true
             fi
-            go=false
             if changed ':(glob)**/*.go' ':(glob)**/go.mod' ':(glob)**/go.sum' ':(glob)**/go.work'; then
               go=true
             fi
@@ -159,6 +169,7 @@ jobs:
             printf 'codeql_languages=%s\n' "$codeql_languages"
             printf 'run_codeql=%s\n' "$run_codeql"
             printf 'python=%s\n' "$python"
+            printf 'go=%s\n' "$go"
             printf 'dependencies=%s\n' "$dependencies"
           } >> "$GITHUB_OUTPUT"
       - name: Validate mandatory decisions
@@ -168,12 +179,14 @@ jobs:
           PLAN_CODEQL_LANGUAGES: ${{ steps.detect.outputs.codeql_languages }}
           PLAN_RUN_CODEQL: ${{ steps.detect.outputs.run_codeql }}
           PLAN_PYTHON: ${{ steps.detect.outputs.python }}
+          PLAN_GO: ${{ steps.detect.outputs.go }}
           PLAN_DEPENDENCIES: ${{ steps.detect.outputs.dependencies }}
         run: |
           [[ "$PLAN_WORKFLOW_AUDIT" =~ ^(true|false)$ ]]
           jq -e 'type == "array"' <<< "$PLAN_CODEQL_LANGUAGES" > /dev/null
           [[ "$PLAN_RUN_CODEQL" =~ ^(true|false)$ ]]
           [[ "$PLAN_PYTHON" =~ ^(true|false)$ ]]
+          [[ "$PLAN_GO" =~ ^(true|false)$ ]]
           [[ "$PLAN_DEPENDENCIES" =~ ^(true|false)$ ]]
 
   security-delta:
@@ -190,11 +203,13 @@ jobs:
       contents: read
       pull-requests: read
     needs: [changes]
-    if: (vars.NATIVE_SECRET_SCANNING != 'true' || (inputs.bandit && needs.changes.outputs.python == 'true') || needs.changes.outputs.dependencies == 'true')
+    if: (vars.NATIVE_SECRET_SCANNING != 'true' || (inputs.bandit && needs.changes.outputs.python == 'true') || (inputs.govulncheck && needs.changes.outputs.go == 'true') || needs.changes.outputs.dependencies == 'true')
     uses: ./.github/workflows/reusable-ops-advisories.yml
     with:
       inventory: ${{ needs.changes.outputs.dependencies == 'true' }}
       bandit: ${{ inputs.bandit && needs.changes.outputs.python == 'true' }}
+      govulncheck: ${{ inputs.govulncheck && needs.changes.outputs.go == 'true' }}
+      go-version-file: ${{ inputs.go-version-file }}
 
   workflow-audit:
     permissions:
@@ -276,7 +291,7 @@ jobs:
             {
               "changes": "success",
               "security-delta": "success",
-              "pr-advisories": "${{ (vars.NATIVE_SECRET_SCANNING != 'true' || (inputs.bandit && needs.changes.outputs.python == 'true') || needs.changes.outputs.dependencies == 'true') && 'success' || 'skipped' }}",
+              "pr-advisories": "${{ (vars.NATIVE_SECRET_SCANNING != 'true' || (inputs.bandit && needs.changes.outputs.python == 'true') || (inputs.govulncheck && needs.changes.outputs.go == 'true') || needs.changes.outputs.dependencies == 'true') && 'success' || 'skipped' }}",
               "workflow-audit": "${{ needs.changes.outputs.workflow_audit == 'true' && 'success' || 'skipped' }}",
               "codeql-delta": "${{ needs.changes.outputs.run_codeql == 'true' && 'success' || 'skipped' }}",
               "stable-releases": "${{ github.event_name == 'pull_request' && needs.changes.outputs.dependencies == 'true' && 'success' || 'skipped' }}",
