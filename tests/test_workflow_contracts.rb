@@ -172,6 +172,7 @@ abort 'Require the rehearsal on migration changes' unless jobs.dig('migration-re
 
 Dir.glob(File.join(WORKFLOWS_DIR, '*.yml')).each do |path|
   name = File.basename(path)
+  abort "#{name}: must not reference removed ci-scope action" if File.read(path).include?('ci-scope')
   workflow = YAML.safe_load_file(path)
   abort "#{name}: expected no default permissions" unless workflow.fetch('permissions') == {}
   workflow.fetch('jobs').each do |id, job|
