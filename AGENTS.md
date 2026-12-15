@@ -92,7 +92,6 @@ Use this section only when modifying `jae-labs/.github` itself.
 make ci
 ```
 
-
 ### CI routing
 
 - Use the pinned `.github/actions/ci-scope` action after full-history checkout. Validate selected outputs before scheduling checks. Exercise additions, deletions, renames, nested documentation, mixed inputs and manual runs in the routing tests.

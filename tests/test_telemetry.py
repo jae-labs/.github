@@ -168,6 +168,23 @@ class TestTelemetryContract(unittest.TestCase):
         self.assertEqual(exit_status.exception.code, 0)
         self.assertIn("skipping telemetry", stdout.getvalue())
 
+    def test_workflow_counts_observed_and_skipped_jobs(self):
+        env = self.base_env | {"HONEYCOMB_API_KEY": "synthetic", "GH_TOKEN": "fixture"}
+        jobs = [{"status": "completed", "conclusion": "skipped"},
+                {"status": "completed", "conclusion": "success", "name": "checks",
+                 "started_at": "2026-12-08T20:00:00Z", "completed_at": "2026-12-08T20:00:03Z"}]
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(telemetry, "fetch_run_jobs", return_value=jobs),
+            patch.object(telemetry, "send_honeycomb_batch") as send,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(telemetry.main(), 0)
+        data = send.call_args.args[1][0]["data"]
+        self.assertEqual(data["ci.workflow.observed_jobs"], 1)
+        self.assertEqual(data["ci.workflow.skipped_jobs"], 1)
+        self.assertEqual(data["ci.workflow.total_job_ms"], 3000)
+
     def test_main_gracefully_keeps_workflow_event_when_job_fetch_fails(self) -> None:
         env = self.base_env | {"HONEYCOMB_API_KEY": "synthetic", "GH_TOKEN": "fixture"}
         error = urllib.error.HTTPError(telemetry.GITHUB_API_BASE, 403, "denied", {}, None)
@@ -275,3 +292,4 @@ class TestTelemetryTransport(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

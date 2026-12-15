@@ -271,7 +271,14 @@ def main() -> int:
                 env["SOURCE_ATTEMPT"],
                 gh_token,
             )
-            events.extend(build_job_events(env, jobs))
+            job_events = build_job_events(env, jobs)
+            if events:
+                events[0]["data"].update({
+                    "ci.workflow.observed_jobs": len(job_events),
+                    "ci.workflow.skipped_jobs": sum(job.get("conclusion") == "skipped" for job in jobs),
+                    "ci.workflow.total_job_ms": sum(event["data"]["duration_ms"] for event in job_events),
+                })
+            events.extend(job_events)
         except urllib.error.HTTPError as err:
             # Allow graceful degradation while callers migrate to actions: read
             print(
@@ -287,3 +294,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
