@@ -77,6 +77,7 @@ jobs:
     uses: ./.github/workflows/reusable-ci-security.yml
     permissions:
       contents: read
+      pull-requests: read
     with:
       codeql-languages: '["actions", "javascript", "python", "ruby"]'
 

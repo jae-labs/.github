@@ -1,0 +1,212 @@
+name: Reusable advisories
+
+on:
+  workflow_call:
+    inputs:
+      bandit:
+        description: Check tracked Python source files for high-severity issues.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Exposed credentials (advisory)
+    if: vars.NATIVE_SECRET_SCANNING != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
+        with:
+          version: v0.76.2
+          cache: 'false'
+
+      - name: Scan tracked checkout without publishing secret material
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          scan_dir=$(mktemp -d "$RUNNER_TEMP/secret-scan.XXXXXX")
+          trap 'rm -rf -- "$scan_dir"' EXIT
+          printf '{}\n' > "$scan_dir/trivy.yaml"
+          printf '{}\n' > "$scan_dir/secret.yaml"
+          if ! trivy --config "$scan_dir/trivy.yaml" fs \
+                --scanners secret --severity CRITICAL,HIGH --skip-dirs .git \
+                --ignorefile="" --secret-config "$scan_dir/secret.yaml" --timeout 5m --exit-code 0 \
+                --format json --output "$scan_dir/report.json" --no-progress . \
+                > "$scan_dir/stdout" 2> "$scan_dir/stderr"; then
+            echo '::error::Credential scan could not complete. No clean result is available.'
+            exit 1
+          fi
+          if ! count=$(jq -er '
+            if (type != "object" or .SchemaVersion != 2 or ((.Results // []) | type) != "array")
+            then error("invalid scan report")
+            else [.Results[]? | (.Secrets // [])[]? | select(.Severity == "CRITICAL" or .Severity == "HIGH")] | length
+            end' "$scan_dir/report.json" 2> "$scan_dir/parser-error"); then
+            echo '::error::Credential scan did not produce a valid report.'
+            exit 1
+          fi
+          printf '### Exposed credentials\n\nCRITICAL/HIGH matches: **%s**.\n\n' "$count" >> "$GITHUB_STEP_SUMMARY"
+          if (( count > 0 )); then
+            echo '::warning::Review suspected credentials privately. Rotate any confirmed exposure.'
+          fi
+
+  python:
+    name: Python security (advisory)
+    if: inputs.bandit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.14 for Bandit
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.14"
+
+      - name: Audit Python code with Bandit
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          scan_dir=$(mktemp -d "$RUNNER_TEMP/python-scan.XXXXXX")
+          trap 'rm -rf -- "$scan_dir"' EXIT
+          git ls-files -z -- ':(glob)**/*.py' ':!:(glob)tests/**' ':!:(glob)**/tests/**' ':!:(glob)**/test_*.py' ':!:(glob)**/*_test.py' > "$scan_dir/paths"
+          files=()
+          while IFS= read -r -d '' path; do
+            if [[ -f "$path" && ! -L "$path" ]]; then
+              files+=("$GITHUB_WORKSPACE/$path")
+            fi
+          done < "$scan_dir/paths"
+          if (( ${#files[@]} == 0 )); then
+            printf '### Python security\n\nNo tracked Python source files found; Bandit scan skipped.\n' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cd "$scan_dir"
+          python3 -m venv "$scan_dir/venv"
+          if ! "$scan_dir/venv/bin/python" -m pip --isolated --disable-pip-version-check \
+                install --no-cache-dir 'bandit==1.9.4' > "$scan_dir/install.log" 2>&1; then
+            echo '::error::Bandit installation failed. No clean result is available.'
+            exit 1
+          fi
+          if ! "$scan_dir/venv/bin/bandit" --severity-level high --confidence-level medium \
+                --debug --exit-zero -f json -o "$scan_dir/report.json" "${files[@]}" \
+                > "$scan_dir/stdout" 2> "$scan_dir/stderr"; then
+            echo '::error::Bandit could not complete. No clean result is available.'
+            exit 1
+          fi
+          if ! count=$(jq -er '
+            if (type != "object" or (.results | type) != "array" or .errors != [])
+            then error("invalid or partial scan report")
+            else [.results[] | select(.issue_severity == "HIGH")] | length
+            end' "$scan_dir/report.json" 2> "$scan_dir/parser-error"); then
+            echo '::error::Bandit produced an invalid or partial report.'
+            exit 1
+          fi
+          printf '### Python security\n\nHIGH findings: **%s** (medium confidence or higher).\n' "$count" >> "$GITHUB_STEP_SUMMARY"
+          if (( count > 0 )); then
+            echo '::warning::High-severity Bandit findings require private review.'
+          fi
+
+  license-report:
+    name: License inventory (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Scan tracked source for package license metadata
+        shell: bash
+        env:
+          SYFT_CHECK_FOR_APP_UPDATE: 'false'
+        run: |
+          set -euo pipefail
+
+          scratch="$(mktemp -d "$RUNNER_TEMP/jae-license.XXXXXX")"
+          trap 'rm -rf "$scratch"' EXIT
+          report="$RUNNER_TEMP/jae-license-report"
+          mkdir -p "$scratch/source" "$report"
+          archive="syft_1.57.2_linux_amd64.tar.gz"
+          sha="ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b"
+
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            -o "$scratch/$archive" "https://github.com/anchore/syft/releases/download/v1.57.2/$archive"
+          printf '%s  %s\n' "$sha" "$scratch/$archive" | sha256sum --check
+          tar -xzf "$scratch/$archive" -C "$scratch" syft
+
+          commit="$(git rev-parse HEAD)"
+          if [ -n "$(git ls-files -- ':(top,glob,icase)license*' \
+              ':(top,glob,icase)licence*' ':(top,glob,icase)copying*')" ]; then
+            root_notice=yes
+          else
+            root_notice=no
+          fi
+
+          git archive --format=tar HEAD | tar -xf - -C "$scratch/source"
+          printf '{}\n' > "$scratch/syft.yaml"
+          cd "$scratch"
+          ./syft scan --config "$scratch/syft.yaml" \
+            "dir:$scratch/source" -o "syft-json=$scratch/syft.json"
+
+          jq -e --arg commit "$commit" --arg root_notice "$root_notice" '
+            def labels:
+              [.licenses[]? | (.spdxExpression, .value) | strings
+                | gsub("^\\s+|\\s+$"; "")
+                | select(length > 0)
+                | select((ascii_upcase | IN("NOASSERTION", "NONE", "UNKNOWN", "UNLICENSED")) | not)]
+              | unique;
+            if (.artifacts | type) != "array" then error("Unexpected Syft output") else
+              {
+                schema_version: 1,
+                commit: $commit,
+                scope: "tracked source archive; not built artifacts or installed dependencies",
+                root_license_notice_file_present: ($root_notice == "yes"),
+                packages: ([.artifacts[] | {
+                  name, version, ecosystem: .type, licenses: labels
+                }] | unique)
+              }
+            end
+          ' "$scratch/syft.json" > "$report/licenses.json"
+
+          total="$(jq '.packages | length' "$report/licenses.json")"
+          unknown="$(jq '[.packages[] | select(.licenses | length == 0)] | length' "$report/licenses.json")"
+          {
+            echo '## Dependency license inventory (advisory)'
+            echo
+            printf -- '- Commit scanned: %s\n' "$commit"
+            printf -- '- Root license notice file: %s\n' "$root_notice"
+            printf -- '- Distinct package records detected: %s\n' "$total"
+            printf -- '- Detected records without license metadata: %s\n' "$unknown"
+            if [ "$total" -eq 0 ]; then
+              echo '- No packages recognized in this source scan. This does not establish an absence of dependencies.'
+            fi
+            echo
+            echo 'Download the license-report artifact for the package list. Empty license arrays mean no usable metadata was recognized.'
+            echo
+            echo 'Scope: Git source archive only, not a release SBOM or a clearance decision. Detection varies by ecosystem and input files; manual review is still required.'
+          } | tee "$report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload source license inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: license-report
+          path: ${{ runner.temp }}/jae-license-report/
+          if-no-files-found: error
+          retention-days: 30
