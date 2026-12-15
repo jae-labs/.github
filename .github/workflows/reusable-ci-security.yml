@@ -24,82 +24,69 @@ on:
         type: boolean
         default: true
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 jobs:
   changes:
-    name: Detect security scope
+    name: Detect changes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       workflow_audit: ${{ steps.detect.outputs.workflow_audit }}
       codeql_languages: ${{ steps.detect.outputs.codeql_languages }}
       run_codeql: ${{ steps.detect.outputs.run_codeql }}
+      python: ${{ steps.detect.outputs.python }}
+      dependencies: ${{ steps.detect.outputs.dependencies }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Classify changed files for security checks
-        id: detect
+      - id: detect
+        uses: jae-labs/.github/.github/actions/ci-scope@6635ed14bbdd8889792b69742c823f178810ceb2
+        with:
+          languages: ${{ inputs.codeql-languages }}
+      - name: Validate mandatory decisions
         shell: bash
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CODEQL_LANGUAGES: ${{ inputs.codeql-languages }}
+          PLAN_WORKFLOW_AUDIT: ${{ steps.detect.outputs.workflow_audit }}
+          PLAN_CODEQL_LANGUAGES: ${{ steps.detect.outputs.codeql_languages }}
+          PLAN_RUN_CODEQL: ${{ steps.detect.outputs.run_codeql }}
+          PLAN_PYTHON: ${{ steps.detect.outputs.python }}
+          PLAN_DEPENDENCIES: ${{ steps.detect.outputs.dependencies }}
         run: |
-          set -euo pipefail
-          python3 - "$EVENT_NAME" "$BASE_SHA" "$CODEQL_LANGUAGES" >> "$GITHUB_OUTPUT" <<'PY'
-          import json, re, subprocess, sys
-          event_name, base_sha, raw_langs = sys.argv[1], sys.argv[2], sys.argv[3]
-          langs = json.loads(raw_langs)
-
-          if event_name != "pull_request" or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
-              print("workflow_audit=true")
-              print(f"codeql_languages={json.dumps(langs)}")
-              print(f"run_codeql={'true' if langs else 'false'}")
-              sys.exit(0)
-
-          files = [f for f in subprocess.check_output(
-              ["git", "diff", "--name-only", f"{base_sha}...HEAD"], text=True
-          ).splitlines() if f]
-
-          workflow_audit = any(f.startswith(".github/") for f in files)
-
-          patterns = {
-              "actions": re.compile(r"^\.github/(workflows|actions)/"),
-              "javascript": re.compile(r"(\.(js|jsx|ts|tsx|mjs|cjs|astro)$|(^|/)(package\.json|package-lock\.json|pnpm-lock\.yaml)$)"),
-              "javascript-typescript": re.compile(r"(\.(js|jsx|ts|tsx|mjs|cjs|astro)$|(^|/)(package\.json|package-lock\.json|pnpm-lock\.yaml)$)"),
-              "python": re.compile(r"(\.py$|(^|/)(pyproject\.toml|uv\.lock|requirements.*\.txt)$)"),
-              "go": re.compile(r"(\.go$|(^|/)(go\.mod|go\.sum)$)"),
-              "ruby": re.compile(r"(\.rb$|(^|/)Gemfile(\.lock)?$)"),
-          }
-
-          active_langs = []
-          for lang in langs:
-              pat = patterns.get(lang)
-              if pat is None or any(pat.search(f) for f in files):
-                  active_langs.append(lang)
-
-          print(f"workflow_audit={'true' if workflow_audit else 'false'}")
-          print(f"codeql_languages={json.dumps(active_langs)}")
-          print(f"run_codeql={'true' if active_langs else 'false'}")
-          PY
+          [[ "$PLAN_WORKFLOW_AUDIT" =~ ^(true|false)$ ]]
+          jq -e 'type == "array"' <<< "$PLAN_CODEQL_LANGUAGES" > /dev/null
+          [[ "$PLAN_RUN_CODEQL" =~ ^(true|false)$ ]]
+          [[ "$PLAN_PYTHON" =~ ^(true|false)$ ]]
+          [[ "$PLAN_DEPENDENCIES" =~ ^(true|false)$ ]]
 
   security-delta:
+    permissions:
+      contents: read
+      pull-requests: read
+    needs: [changes]
     uses: ./.github/workflows/reusable-ops-security-delta.yml
     with:
-      bandit: ${{ inputs.bandit }}
+      bandit: ${{ inputs.bandit && needs.changes.outputs.python == 'true' }}
 
   pr-advisories:
+    permissions:
+      contents: read
+      pull-requests: read
+    needs: [changes]
+    if: (vars.NATIVE_SECRET_SCANNING != 'true' || (inputs.bandit && needs.changes.outputs.python == 'true') || needs.changes.outputs.dependencies == 'true')
     uses: ./.github/workflows/reusable-ops-advisories.yml
     with:
-      bandit: ${{ inputs.bandit }}
+      inventory: ${{ needs.changes.outputs.dependencies == 'true' }}
+      bandit: ${{ inputs.bandit && needs.changes.outputs.python == 'true' }}
 
   workflow-audit:
+    permissions:
+      contents: read
+      pull-requests: read
     needs: [changes]
     if: needs.changes.outputs.workflow_audit == 'true'
     uses: ./.github/workflows/reusable-ops-workflow-audit.yml
@@ -124,8 +111,11 @@ jobs:
           language: ${{ matrix.language }}
 
   stable-releases:
+    permissions:
+      contents: read
     name: Stable releases
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: [changes]
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.dependencies == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -139,8 +129,12 @@ jobs:
           candidate-sha: ${{ github.sha }}
 
   dependency-review:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Dependency review
-    if: ${{ inputs.dependency-review && github.event_name == 'pull_request' }}
+    needs: [changes]
+    if: ${{ inputs.dependency-review && github.event_name == 'pull_request' && needs.changes.outputs.dependencies == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -168,20 +162,20 @@ jobs:
           expected: >-
             {
               "changes": "success",
-              "stable-releases": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}",
               "security-delta": "success",
-              "pr-advisories": "success",
+              "pr-advisories": "${{ (vars.NATIVE_SECRET_SCANNING != 'true' || (inputs.bandit && needs.changes.outputs.python == 'true') || needs.changes.outputs.dependencies == 'true') && 'success' || 'skipped' }}",
               "workflow-audit": "${{ needs.changes.outputs.workflow_audit == 'true' && 'success' || 'skipped' }}",
               "codeql-delta": "${{ needs.changes.outputs.run_codeql == 'true' && 'success' || 'skipped' }}",
-              "dependency-review": "${{ inputs.dependency-review && github.event_name == 'pull_request' && 'success' || 'skipped' }}"
+              "stable-releases": "${{ github.event_name == 'pull_request' && needs.changes.outputs.dependencies == 'true' && 'success' || 'skipped' }}",
+              "dependency-review": "${{ inputs.dependency-review && github.event_name == 'pull_request' && needs.changes.outputs.dependencies == 'true' && 'success' || 'skipped' }}"
             }
           actual: >-
             {
               "changes": "${{ needs.changes.result }}",
-              "stable-releases": "${{ needs.stable-releases.result }}",
               "security-delta": "${{ needs.security-delta.result }}",
               "pr-advisories": "${{ needs.pr-advisories.result }}",
               "workflow-audit": "${{ needs.workflow-audit.result }}",
               "codeql-delta": "${{ needs.codeql-delta.result }}",
+              "stable-releases": "${{ needs.stable-releases.result }}",
               "dependency-review": "${{ needs.dependency-review.result }}"
             }

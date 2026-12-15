@@ -8,12 +8,36 @@ on:
         type: string
         default: '["actions", "ruby"]'
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: detect
+        uses: jae-labs/.github/.github/actions/ci-scope@6635ed14bbdd8889792b69742c823f178810ceb2
+      - name: Validate mandatory decisions
+        shell: bash
+        env:
+          PLAN_CODE: ${{ steps.detect.outputs.code }}
+        run: |
+          [[ "$PLAN_CODE" =~ ^(true|false)$ ]]
+
   checks:
+    permissions:
+      contents: read
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
     name: Ruby syntax & style
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -137,8 +161,11 @@ jobs:
           PY
 
   formula-audit:
+    permissions:
+      contents: read
     name: ${{ matrix.macos == 'macos-15' && 'Homebrew formula audit' || 'Homebrew Intel smoke' }}
-    needs: checks
+    needs: [changes, checks]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.macos }}
     strategy:
       fail-fast: false
@@ -221,6 +248,9 @@ jobs:
           done
 
   security:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Security
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/reusable-ci-security.yml
@@ -229,9 +259,9 @@ jobs:
       dependency-review: false
 
   ci-gate:
-    name: CI Gate
+    name: Stack Checks
     if: ${{ always() }}
-    needs: [checks, formula-audit, security]
+    needs: [changes, checks, formula-audit, security]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -241,12 +271,14 @@ jobs:
         with:
           expected: >-
             {
-              "checks": "success",
-              "formula-audit": "success",
+              "changes": "success",
+              "checks": "${{ needs.changes.outputs.code == 'true' && 'success' || 'skipped' }}",
+              "formula-audit": "${{ needs.changes.outputs.code == 'true' && 'success' || 'skipped' }}",
               "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
             }
           actual: >-
             {
+              "changes": "${{ needs.changes.result }}",
               "checks": "${{ needs.checks.result }}",
               "formula-audit": "${{ needs.formula-audit.result }}",
               "security": "${{ needs.security.result }}"

@@ -49,7 +49,7 @@ end
 def verify_browser_workflow
   name = 'reusable-ci-browser.yml'
   workflow = load_workflow(name)
-  abort "#{name}: permissions must be read-only" unless workflow.fetch('permissions') == { 'contents' => 'read' }
+  abort "#{name}: permissions must be read-only" unless workflow.fetch('permissions') == {} && workflow.dig('jobs', 'browser-tests', 'permissions') == { 'contents' => 'read' }
   jobs = workflow.fetch('jobs')
   abort "#{name}: expected one dedicated job" unless jobs.keys == ['browser-tests']
   job = jobs.fetch('browser-tests')
@@ -108,7 +108,7 @@ def verify_homebrew_workflow
       JSON.parse(alternatives[2]) == %w[macos-15 macos-15-intel]
     abort "#{name}: only explicitly inapplicable smoke may omit the native Intel lane"
   end
-  unless audit['needs'] == 'checks' && audit['runs-on'] == '$' + '{{ matrix.macos }}' &&
+  unless audit['needs'] == %w[changes checks] && audit['runs-on'] == '$' + '{{ matrix.macos }}' &&
       strategy['fail-fast'] == false && !audit.key?('continue-on-error')
     abort "#{name}: both native lanes must depend on verification and fail the gate on errors"
   end
@@ -136,7 +136,7 @@ profiles.each do |name|
   next if %w[reusable-ci-security.yml reusable-ci-browser.yml].include?(name)
 
   wf = load_workflow(name)
-  verify_gate(wf, name, 'CI Gate')
+  verify_gate(wf, name, 'Stack Checks')
   sec_jobs = wf.fetch('jobs').values.select { |j| j['uses'] == './.github/workflows/reusable-ci-security.yml' }
   abort "#{name}: must call reusable-ci-security.yml on pull_request" unless sec_jobs.size == 1 && sec_jobs.first['if'].to_s.include?('pull_request')
 end
@@ -152,3 +152,30 @@ abort 'Expected separate coverage files' unless metadata.dig('with', 'name') == 
   metadata.dig('with', 'path').split == %w[manifest.json combined-report.json]
 abort 'Support older callers and incomplete reports' unless metadata.fetch('if').include?('hashFiles') &&
   metadata.fetch('if').include?("steps.aggregate.outcome == 'failure'")
+
+jobpulse = load_workflow('repo-jobpulse-ci.yml')
+verify_gate(jobpulse, 'repo-jobpulse-ci.yml', 'Stack Checks')
+jobs = jobpulse.fetch('jobs')
+%w[check frontend-tests tenant-isolation migration-rehearsal browser-tests].each do |id|
+  abort "#{id}: independent work must run in parallel" unless jobs.fetch(id).fetch('needs') == ['changes']
+end
+%w[check frontend-tests tenant-isolation migration-rehearsal].each do |id|
+  node = jobs.fetch(id).fetch('steps').find { |step| step['uses'].to_s.start_with?('actions/setup-node@') }
+  abort "#{id}: use the repository Node pin" unless node&.dig('with', 'node-version-file') == '.nvmrc'
+end
+abort 'JobPulse browser routing drifted' unless jobs.dig('browser-tests', 'if') == "needs.changes.outputs.app_browser == 'true'" &&
+  jobs.dig('browser-tests', 'uses') == './.github/workflows/reusable-ci-browser.yml' &&
+  jobs.dig('browser-tests', 'with', 'package-manager') == 'pnpm'
+abort 'JobPulse must use the shared security gate' unless jobs.dig('security', 'uses') == './.github/workflows/reusable-ci-security.yml' &&
+  jobs.dig('security', 'if') == "github.event_name == 'pull_request'"
+abort 'Require the rehearsal on migration changes' unless jobs.dig('migration-rehearsal', 'if').include?("needs.changes.outputs.migrations == 'true'")
+
+Dir.glob(File.join(WORKFLOWS_DIR, '*.yml')).each do |path|
+  name = File.basename(path)
+  workflow = YAML.safe_load_file(path)
+  abort "#{name}: expected no default permissions" unless workflow.fetch('permissions') == {}
+  workflow.fetch('jobs').each do |id, job|
+    next unless job.key?('runs-on')
+    abort "#{name} / #{id}: missing timeout" unless job.key?('timeout-minutes')
+  end
+end

@@ -12,11 +12,12 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   browser-tests:
+    permissions:
+      contents: read
     name: Browser Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -32,6 +32,7 @@ jobs:
       contents: read
 
   attest-release:
+    timeout-minutes: 15
     name: Attest release artifacts
     if: >-
       github.repository == 'jae-labs/flashcards' &&
@@ -85,6 +86,7 @@ jobs:
           if-no-files-found: error
 
   release:
+    timeout-minutes: 30
     name: Create Release
     runs-on: ubuntu-24.04
     permissions:
@@ -151,6 +153,7 @@ jobs:
             --latest
 
   update-homebrew:
+    timeout-minutes: 10
     name: Update Homebrew Tap
     runs-on: ubuntu-24.04
     permissions:

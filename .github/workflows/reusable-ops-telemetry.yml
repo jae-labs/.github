@@ -6,11 +6,12 @@ on:
       HONEYCOMB_API_KEY:
         required: true
 
-permissions:
-  actions: read
+permissions: {}
 
 jobs:
   publish:
+    permissions:
+      actions: read
     name: Publish CI telemetry
     if: >-
       ${{ github.event_name == 'workflow_run' &&

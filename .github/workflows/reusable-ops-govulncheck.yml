@@ -8,11 +8,12 @@ on:
         type: string
         default: go.mod
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   scan:
+    permissions:
+      contents: read
     name: Govulncheck (advisory)
     runs-on: ubuntu-24.04
     timeout-minutes: 10

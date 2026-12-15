@@ -6,10 +6,12 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
+permissions: {}
 jobs:
   inventory:
+    permissions:
+      contents: read
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     outputs:
       targets: ${{ steps.targets.outputs.targets }}
@@ -56,6 +58,8 @@ jobs:
           retention-days: 1
 
   scan:
+    permissions:
+      contents: read
     needs: inventory
     if: needs.inventory.outputs.has_targets == 'true'
     runs-on: ubuntu-24.04
@@ -252,6 +256,9 @@ jobs:
           retention-days: 7
 
   summary:
+    permissions:
+      contents: read
+    timeout-minutes: 15
     name: Combined scan
     needs: [inventory, scan]
     if: ${{ always() && needs.inventory.result == 'success' }}
