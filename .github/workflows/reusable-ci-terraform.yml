@@ -40,9 +40,88 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: detect
-        uses: jae-labs/.github/.github/actions/ci-scope@e95e45ddf201e98ccb4c70814dc6dcb98af9aa39
-        with:
-          modules: ${{ inputs.modules }}
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          ALL_MODULES: ${{ inputs.modules }}
+        run: |
+          set -euo pipefail
+          if ! jq -e 'type == "array" and all(.[]; type == "string" and test("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$")) and (length == (unique | length))' <<< "$ALL_MODULES" > /dev/null; then
+            echo '::error::Invalid matrix inputs' >&2
+            exit 1
+          fi
+          changed() {
+            local rc=0
+            git diff --quiet --no-renames "$BASE_SHA...HEAD" -- "$@" || rc=$?
+            if (( rc == 1 )); then
+              return 0
+            fi
+            if (( rc == 0 )); then
+              return 1
+            fi
+            exit "$rc"
+          }
+          full=false
+          if [[ "$EVENT_NAME" != pull_request ]]; then
+            full=true
+          elif [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Invalid pull request base' >&2
+            exit 1
+          elif ! changed . || changed .github/workflows/ci.yml; then
+            full=true
+          fi
+          tf=false
+          modules='[]'
+          worker=false
+          if [[ "$full" == true ]]; then
+            tf=true
+            modules=$(jq -c . <<< "$ALL_MODULES")
+            worker=true
+          else
+            if [[ "$(jq 'length' <<< "$ALL_MODULES")" -gt 0 ]]; then
+              tmp_tf=$(mktemp)
+              trap 'rm -f "$tmp_tf"' EXIT
+              git diff --name-only -z --no-renames "$BASE_SHA...HEAD" -- ':(glob)**/*.tf' ':(glob)**/*.tf.json' ':(exclude).github/**' > "$tmp_tf"
+              while IFS= read -r -d '' path; do
+                root="${path%%/*}"
+                if ! jq -e --arg r "$root" 'index($r) != null' <<< "$ALL_MODULES" > /dev/null; then
+                  echo '::error::Terraform root missing from the validation matrix' >&2
+                  exit 1
+                fi
+              done < "$tmp_tf"
+            fi
+            if changed .terraform-version .tflint.hcl Makefile ':(glob)scripts/**'; then
+              modules=$(jq -c . <<< "$ALL_MODULES")
+              tf=true
+            else
+              selected=()
+              while IFS= read -r mod; do
+                if changed "$mod" ":(glob)$mod/**"; then
+                  selected+=("$mod")
+                fi
+              done < <(jq -r '.[]' <<< "$ALL_MODULES")
+              if (( ${#selected[@]} > 0 )); then
+                modules=$(printf '%s\n' "${selected[@]}" | jq -R . | jq -cs .)
+                tf=true
+              elif changed ':(glob)**/*.tf' ':(glob)**/*.tf.json' ':(glob)**/*.tfvars' ':(glob)**/*.tfvars.json' ':(glob)**/*.hcl'; then
+                tf=true
+              fi
+            fi
+            if changed cloudflare/worker.js ':(glob)tests/worker*' ':(glob)tests/worker/**' .nvmrc Makefile ':(glob)scripts/**'; then
+              worker=true
+            fi
+          fi
+          run_validate=false
+          if jq -e 'length > 0' <<< "$modules" > /dev/null; then
+            run_validate=true
+          fi
+          {
+            printf 'tf=%s\n' "$tf"
+            printf 'modules=%s\n' "$modules"
+            printf 'run_validate=%s\n' "$run_validate"
+            printf 'worker=%s\n' "$worker"
+          } >> "$GITHUB_OUTPUT"
       - name: Validate mandatory decisions
         shell: bash
         env:

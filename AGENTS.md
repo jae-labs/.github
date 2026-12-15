@@ -94,6 +94,6 @@ make ci
 
 ### CI routing
 
-- Use the pinned `.github/actions/ci-scope` action after full-history checkout. Validate selected outputs before scheduling checks. Exercise additions, deletions, renames, nested documentation, mixed inputs and manual runs in the routing tests.
+- Keep canonical per-language and per-framework native `git diff --quiet --no-renames` pathspec rules directly in each reusable workflow after full-history checkout (with small `jq` matrix matchers only for Terraform roots and CodeQL language lists). Validate mandatory outputs before scheduling checks, and exercise additions, deletions, renames, nested documentation, mixed inputs, and manual runs in workflow change-detection tests.
 - Keep one consumer job named `CI Gate`. Shared workflows validate their own dependencies in `Stack Checks` and `Security Checks`. A skipped check is valid only when explicitly selected by the plan.
 - Keep JobPulse orchestration in `repo-jobpulse-ci.yml`. Update the shared contracts and consumer documentation together when changing job ownership or selection.

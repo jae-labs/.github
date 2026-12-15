@@ -45,9 +45,122 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: detect
-        uses: jae-labs/.github/.github/actions/ci-scope@e95e45ddf201e98ccb4c70814dc6dcb98af9aa39
-        with:
-          languages: ${{ inputs.codeql-languages }}
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CODEQL_LANGUAGES: ${{ inputs.codeql-languages }}
+        run: |
+          set -euo pipefail
+          if ! jq -e 'type == "array" and all(.[]; type == "string" and test("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$")) and (length == (unique | length))' <<< "$CODEQL_LANGUAGES" > /dev/null; then
+            echo '::error::Invalid matrix inputs' >&2
+            exit 1
+          fi
+          changed() {
+            local rc=0
+            git diff --quiet --no-renames "$BASE_SHA...HEAD" -- "$@" || rc=$?
+            if (( rc == 1 )); then
+              return 0
+            fi
+            if (( rc == 0 )); then
+              return 1
+            fi
+            exit "$rc"
+          }
+          full=false
+          if [[ "$EVENT_NAME" != pull_request ]]; then
+            full=true
+          elif [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Invalid pull request base' >&2
+            exit 1
+          elif ! changed . || changed .github/workflows/ci.yml; then
+            full=true
+          fi
+          workflow_audit=false
+          python=false
+          dependencies=false
+          if [[ "$full" == true ]]; then
+            workflow_audit=true
+            python=true
+            dependencies=true
+            codeql_languages=$(jq -c . <<< "$CODEQL_LANGUAGES")
+          else
+            if changed ':(glob).github/workflows/**' ':(glob).github/actions/**' ':(glob)**/action.yml' ':(glob)**/action.yaml'; then
+              workflow_audit=true
+            fi
+            if changed ':(glob)**/*.py' ':(glob)**/*.pyi' ':(glob)**/pyproject.toml' ':(glob)**/uv.lock' \
+              ':(glob)**/.python-version' ':(glob)**/requirements*.txt' ':(glob)**/requirements/**'; then
+              python=true
+            fi
+            js=false
+            if changed ':(glob)**/*.js' ':(glob)**/*.jsx' ':(glob)**/*.ts' ':(glob)**/*.tsx' \
+              ':(glob)**/*.mjs' ':(glob)**/*.cjs' ':(glob)**/*.mts' ':(glob)**/*.cts' \
+              ':(glob)**/*.astro' ':(glob)**/*.vue' ':(glob)**/*.svelte' \
+              ':(glob)**/package.json' ':(glob)**/package-lock.json' ':(glob)**/pnpm-lock.yaml' ':(glob)**/.nvmrc'; then
+              js=true
+            fi
+            go=false
+            if changed ':(glob)**/*.go' ':(glob)**/go.mod' ':(glob)**/go.sum' ':(glob)**/go.work'; then
+              go=true
+            fi
+            ruby=false
+            if changed ':(glob)**/*.rb' ':(glob)**/Gemfile' ':(glob)**/Gemfile.lock'; then
+              ruby=true
+            fi
+            active_langs=()
+            while IFS= read -r lang; do
+              case "$lang" in
+                actions)
+                  if [[ "$workflow_audit" == true ]]; then active_langs+=("$lang"); fi
+                  ;;
+                javascript|javascript-typescript)
+                  if [[ "$js" == true ]]; then active_langs+=("$lang"); fi
+                  ;;
+                python)
+                  if [[ "$python" == true ]]; then active_langs+=("$lang"); fi
+                  ;;
+                go)
+                  if [[ "$go" == true ]]; then active_langs+=("$lang"); fi
+                  ;;
+                ruby)
+                  if [[ "$ruby" == true ]]; then active_langs+=("$lang"); fi
+                  ;;
+                *)
+                  active_langs+=("$lang")
+                  ;;
+              esac
+            done < <(jq -r '.[]' <<< "$CODEQL_LANGUAGES")
+            if (( ${#active_langs[@]} > 0 )); then
+              codeql_languages=$(printf '%s\n' "${active_langs[@]}" | jq -R . | jq -cs .)
+            else
+              codeql_languages='[]'
+            fi
+            if [[ "$workflow_audit" == true ]] || changed \
+              ':(glob)**/package.json' ':(glob)**/package-lock.json' ':(glob)**/npm-shrinkwrap.json' \
+              ':(glob)**/pnpm-lock.yaml' ':(glob)**/pnpm-workspace.yaml' ':(glob)**/yarn.lock' ':(glob)**/bun.lock' \
+              ':(glob)**/pyproject.toml' ':(glob)**/uv.lock' ':(glob)**/poetry.lock' ':(glob)**/Pipfile.lock' \
+              ':(glob)**/requirements*.txt' ':(glob)**/requirements/**' \
+              ':(glob)**/go.mod' ':(glob)**/go.sum' ':(glob)**/go.work' \
+              ':(glob)**/Gemfile' ':(glob)**/Gemfile.lock' ':(glob)**/*.rb' \
+              ':(glob)**/Cargo.toml' ':(glob)**/Cargo.lock' \
+              ':(glob)**/.terraform.lock.hcl' ':(glob)**/*.tf' ':(glob)**/*.tf.json' \
+              ':(glob)**/Dockerfile' ':(glob)**/Dockerfile.*' ':(glob)**/*.dockerfile' \
+              ':(glob)**/.nvmrc' ':(glob)**/.node-version' ':(glob)**/.python-version' ':(glob)**/.go-version' ':(glob)**/.terraform-version' \
+              ':(glob)**/Makefile'; then
+              dependencies=true
+            fi
+          fi
+          run_codeql=false
+          if jq -e 'length > 0' <<< "$codeql_languages" > /dev/null; then
+            run_codeql=true
+          fi
+          {
+            printf 'workflow_audit=%s\n' "$workflow_audit"
+            printf 'codeql_languages=%s\n' "$codeql_languages"
+            printf 'run_codeql=%s\n' "$run_codeql"
+            printf 'python=%s\n' "$python"
+            printf 'dependencies=%s\n' "$dependencies"
+          } >> "$GITHUB_OUTPUT"
       - name: Validate mandatory decisions
         shell: bash
         env:

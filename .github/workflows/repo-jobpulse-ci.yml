@@ -29,7 +29,116 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: detect
-        uses: jae-labs/.github/.github/actions/ci-scope@e95e45ddf201e98ccb4c70814dc6dcb98af9aa39
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          changed() {
+            local rc=0
+            git diff --quiet --no-renames "$BASE_SHA...HEAD" -- "$@" || rc=$?
+            if (( rc == 1 )); then
+              return 0
+            fi
+            if (( rc == 0 )); then
+              return 1
+            fi
+            exit "$rc"
+          }
+          full=false
+          if [[ "$EVENT_NAME" != pull_request ]]; then
+            full=true
+          elif [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Invalid pull request base' >&2
+            exit 1
+          elif ! changed . || changed .github/workflows/ci.yml; then
+            full=true
+          fi
+          docs=false
+          frontend=false
+          scraper=false
+          tenant=false
+          migrations=false
+          app_browser=false
+          dependencies=false
+          if [[ "$full" == true ]]; then
+            docs=true
+            frontend=true
+            scraper=true
+            tenant=true
+            migrations=true
+            app_browser=true
+            dependencies=true
+          else
+            if changed ':(icase,glob)*.md' ':(icase,glob)*.markdown' \
+              ':(icase,glob)docs/**' ':(icase,glob)packages/**/*.md' ':(icase,glob)packages/**/*.markdown' \
+              ':(icase,glob)services/**/*.md' ':(icase,glob)services/**/*.markdown' \
+              ':(glob)scripts/repo/check-doc-links*'; then
+              docs=true
+            fi
+            if changed package.json pnpm-lock.yaml pnpm-workspace.yaml packages/ui/package.json; then
+              dependencies=true
+            fi
+            if changed ':(glob)supabase/migrations/**' ':(glob)supabase/tests/migration-upgrade/**' ':(glob)scripts/migrations/**'; then
+              migrations=true
+            fi
+            unknown_code=false
+            if changed . \
+              ':(exclude,icase,glob)**/*.md' ':(exclude,icase,glob)**/*.markdown' \
+              ':(exclude).github/**' ':(exclude)CODEOWNERS' ':(exclude)LICENSE' \
+              ':(exclude).markdownlint-cli2.yaml' ':(exclude)lefthook.yml' ':(exclude)codecov.yml' \
+              ':(exclude).gitignore' \
+              ':(exclude,glob)src/**' ':(exclude,glob)packages/ui/**' ':(exclude,glob)shared/**' \
+              ':(exclude,glob)public/**' ':(exclude,glob)scripts/**' ':(exclude,glob)supabase/**' \
+              ':(exclude,glob)services/scraper/**' ':(exclude,glob)tests/browser/**' \
+              ':(exclude)index.html' ':(exclude)package.json' ':(exclude)pnpm-lock.yaml' ':(exclude)pnpm-workspace.yaml' \
+              ':(exclude,glob)vite.config.*' ':(exclude,glob)tsconfig*.json' ':(exclude,glob).oxlint*' \
+              ':(exclude).nvmrc' ':(exclude)Makefile'; then
+              unknown_code=true
+            fi
+            md_excludes=(
+              ':(exclude,icase,glob)**/*.md'
+              ':(exclude,icase,glob)**/*.markdown'
+            )
+            if [[ "$unknown_code" == true ]] || changed \
+              ':(glob)src/**' ':(glob)packages/ui/**' ':(glob)shared/**' ':(glob)public/**' \
+              ':(glob)scripts/ui/**' ':(glob)scripts/tenant/**' ':(glob)scripts/repo/**' ':(glob)scripts/ops/**' \
+              index.html package.json pnpm-lock.yaml pnpm-workspace.yaml \
+              ':(glob)vite.config.*' ':(glob)tsconfig*.json' ':(glob).oxlint*' .nvmrc \
+              "${md_excludes[@]}"; then
+              frontend=true
+            fi
+            if [[ "$unknown_code" == true ]] || changed \
+              ':(glob)services/scraper/**' ':(glob)shared/**' ':(glob)scripts/ops/run-scraper*' Makefile \
+              "${md_excludes[@]}"; then
+              scraper=true
+            fi
+            if [[ "$unknown_code" == true ]] || changed \
+              ':(glob)supabase/**' ':(glob)scripts/tenant/**' ':(glob)services/scraper/**' ':(glob)shared/**' \
+              package.json pnpm-lock.yaml pnpm-workspace.yaml .nvmrc \
+              ':(exclude,glob)supabase/tests/migration-upgrade/**' "${md_excludes[@]}" || \
+              changed ':(glob)src/**' ':(exclude,glob)**/*.css' ':(exclude,glob)**/*.svg' ':(exclude,glob)**/*.png' "${md_excludes[@]}"; then
+              tenant=true
+            fi
+            if [[ "$unknown_code" == true ]] || changed \
+              ':(glob)src/**' ':(glob)packages/ui/**' ':(glob)shared/**' ':(glob)public/**' \
+              ':(glob)scripts/ui/**' ':(glob)tests/browser/**' \
+              index.html package.json pnpm-lock.yaml pnpm-workspace.yaml \
+              ':(glob)vite.config.*' ':(glob)tsconfig*.json' ':(glob).oxlint*' .nvmrc \
+              "${md_excludes[@]}"; then
+              app_browser=true
+            fi
+          fi
+          {
+            printf 'docs=%s\n' "$docs"
+            printf 'frontend=%s\n' "$frontend"
+            printf 'scraper=%s\n' "$scraper"
+            printf 'tenant=%s\n' "$tenant"
+            printf 'migrations=%s\n' "$migrations"
+            printf 'app_browser=%s\n' "$app_browser"
+            printf 'dependencies=%s\n' "$dependencies"
+          } >> "$GITHUB_OUTPUT"
       - name: Validate mandatory decisions
         shell: bash
         env:
@@ -98,14 +207,14 @@ jobs:
         if: needs.changes.outputs.docs == 'true' && needs.changes.outputs.frontend != 'true'
         run: |
           pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
-          node scripts/check-doc-links.mjs
+          node scripts/repo/check-doc-links.mjs
 
       - name: Check committed dotenv examples
         run: |
           curl -fsSL --retry 3 https://github.com/dotenv-linter/dotenv-linter/releases/download/v4.0.0/dotenv-linter-linux-x86_64.tar.gz -o "$RUNNER_TEMP/dotenv-linter.tar.gz"
           printf '%s  %s\n' 9e2f1f6eb88a71ac15ef209f78f5a68644db82f132d2677112b4f80ec2bd2127 "$RUNNER_TEMP/dotenv-linter.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/dotenv-linter.tar.gz" -C "$RUNNER_TEMP" dotenv-linter
-          node scripts/check-env-examples.mjs "$RUNNER_TEMP/dotenv-linter"
+          node scripts/repo/check-env-examples.mjs "$RUNNER_TEMP/dotenv-linter"
 
       - name: Scan repository history for secrets
         run: |
@@ -227,9 +336,9 @@ jobs:
       - name: Lint database
         run: supabase db lint --local
       - name: Verify database behavior
-        run: node scripts/test-database.mjs
+        run: npm run db:test
       - name: Verify crawl concurrency
-        run: node scripts/test-crawl-concurrency.mjs
+        run: npm run db:test:crawl
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
@@ -284,8 +393,8 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_MERGE_SHA: ${{ github.sha }}
         run: |
-          node --test scripts/test-migration-upgrade.node-test.mjs
-          node scripts/test-migration-upgrade.mjs "$PR_BASE_SHA" "$PR_MERGE_SHA"
+          node --test scripts/migrations/test-migration-upgrade.node-test.mjs
+          node scripts/migrations/test-migration-upgrade.mjs "$PR_BASE_SHA" "$PR_MERGE_SHA"
 
   scraper-check:
     name: Scraper Quality & Tests

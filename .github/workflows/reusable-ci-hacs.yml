@@ -34,7 +34,61 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: detect
-        uses: jae-labs/.github/.github/actions/ci-scope@e95e45ddf201e98ccb4c70814dc6dcb98af9aa39
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          changed() {
+            local rc=0
+            git diff --quiet --no-renames "$BASE_SHA...HEAD" -- "$@" || rc=$?
+            if (( rc == 1 )); then
+              return 0
+            fi
+            if (( rc == 0 )); then
+              return 1
+            fi
+            exit "$rc"
+          }
+          full=false
+          if [[ "$EVENT_NAME" != pull_request ]]; then
+            full=true
+          elif [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Invalid pull request base' >&2
+            exit 1
+          elif ! changed . || changed .github/workflows/ci.yml; then
+            full=true
+          fi
+          non_doc_excludes=(
+            ':(exclude,icase,glob)**/*.md'
+            ':(exclude,icase,glob)**/*.markdown'
+            ':(exclude).github/**'
+            ':(exclude)CODEOWNERS'
+            ':(exclude)LICENSE'
+            ':(exclude).markdownlint-cli2.yaml'
+            ':(exclude)lefthook.yml'
+            ':(exclude)codecov.yml'
+          )
+          code=false
+          integration=false
+          if [[ "$full" == true ]]; then
+            code=true
+            integration=true
+          else
+            if changed . "${non_doc_excludes[@]}" || \
+              changed ':(glob)custom_components/**' ':(glob)tests/**' ':(glob)fixtures/**'; then
+              code=true
+            fi
+            if changed ':(glob)custom_components/**' hacs.json info.md || \
+              changed . "${non_doc_excludes[@]}" ':(exclude,glob)tests/**'; then
+              integration=true
+            fi
+          fi
+          {
+            printf 'code=%s\n' "$code"
+            printf 'integration=%s\n' "$integration"
+          } >> "$GITHUB_OUTPUT"
       - name: Validate mandatory decisions
         shell: bash
         env:
