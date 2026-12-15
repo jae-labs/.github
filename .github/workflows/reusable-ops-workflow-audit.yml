@@ -8,11 +8,12 @@ on:
         type: boolean
         default: true
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   actionlint:
+    permissions:
+      contents: read
     name: actionlint
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -35,6 +36,8 @@ jobs:
             -ignore '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
 
   audit:
+    permissions:
+      contents: read
     name: zizmor (advisory)
     runs-on: ubuntu-24.04
     timeout-minutes: 5

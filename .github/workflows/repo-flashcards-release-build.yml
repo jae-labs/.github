@@ -6,11 +6,13 @@ on:
         description: Optional Honeycomb CI timing key.
         required: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   build-linux:
+    permissions:
+      contents: read
+    timeout-minutes: 40
     if: github.actor != 'github-actions[bot]'
     name: Build Linux
     runs-on: ubuntu-24.04
@@ -74,6 +76,9 @@ jobs:
             cmd/flashcards/dist/flashcards-linux-${{ matrix.arch }}
 
   build-darwin:
+    permissions:
+      contents: read
+    timeout-minutes: 45
     if: github.actor != 'github-actions[bot]'
     name: Build macOS
     runs-on: macos-15

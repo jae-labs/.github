@@ -15,11 +15,11 @@ on:
         description: Optional Honeycomb build telemetry key.
         required: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   release:
+    timeout-minutes: 30
     if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-24.04
     permissions:

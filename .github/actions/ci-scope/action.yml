@@ -1,0 +1,79 @@
+name: Plan CI
+description: Determine required checks from a full-history checkout
+inputs:
+  modules:
+    description: Terraform roots as JSON
+    default: '[]'
+  languages:
+    description: CodeQL languages as JSON
+    default: '[]'
+  check-docs:
+    description: Include documentation in stack checks
+    default: 'false'
+outputs:
+  code:
+    description: code selection
+    value: ${{ steps.plan.outputs.code }}
+  integration:
+    description: integration selection
+    value: ${{ steps.plan.outputs.integration }}
+  browser:
+    description: browser selection
+    value: ${{ steps.plan.outputs.browser }}
+  docs:
+    description: docs selection
+    value: ${{ steps.plan.outputs.docs }}
+  frontend:
+    description: frontend selection
+    value: ${{ steps.plan.outputs.frontend }}
+  scraper:
+    description: scraper selection
+    value: ${{ steps.plan.outputs.scraper }}
+  tenant:
+    description: tenant selection
+    value: ${{ steps.plan.outputs.tenant }}
+  migrations:
+    description: migrations selection
+    value: ${{ steps.plan.outputs.migrations }}
+  app_browser:
+    description: app browser selection
+    value: ${{ steps.plan.outputs.app_browser }}
+  worker:
+    description: worker selection
+    value: ${{ steps.plan.outputs.worker }}
+  tf:
+    description: tf selection
+    value: ${{ steps.plan.outputs.tf }}
+  modules:
+    description: modules selection
+    value: ${{ steps.plan.outputs.modules }}
+  run_validate:
+    description: run validate selection
+    value: ${{ steps.plan.outputs.run_validate }}
+  workflow_audit:
+    description: workflow audit selection
+    value: ${{ steps.plan.outputs.workflow_audit }}
+  codeql_languages:
+    description: codeql languages selection
+    value: ${{ steps.plan.outputs.codeql_languages }}
+  run_codeql:
+    description: run codeql selection
+    value: ${{ steps.plan.outputs.run_codeql }}
+  python:
+    description: python selection
+    value: ${{ steps.plan.outputs.python }}
+  dependencies:
+    description: dependencies selection
+    value: ${{ steps.plan.outputs.dependencies }}
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        CODEQL_LANGUAGES: ${{ inputs.languages }}
+        ALL_MODULES: ${{ inputs.modules }}
+        RUN_CHECKS_ON_DOCS: ${{ inputs.check-docs }}
+      run: python3 -I "$GITHUB_ACTION_PATH/scope.py"

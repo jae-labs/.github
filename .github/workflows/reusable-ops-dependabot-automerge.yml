@@ -4,12 +4,13 @@ name: Dependabot auto-merge policy
 "on":
   workflow_call:
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   auto-merge:
+    permissions:
+      contents: write
+      pull-requests: write
     if: >-
       github.event_name == 'pull_request_target' &&
       github.repository_owner == 'jae-labs' &&

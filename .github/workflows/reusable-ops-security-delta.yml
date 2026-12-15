@@ -9,11 +9,12 @@ name: Reusable security delta
         type: boolean
         default: true
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   delta:
+    permissions:
+      contents: read
     name: New security findings
     runs-on: ubuntu-24.04
     timeout-minutes: 20

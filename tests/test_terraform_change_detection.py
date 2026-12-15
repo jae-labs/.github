@@ -4,10 +4,10 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
-import textwrap
+import sys
 import unittest
 
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/reusable-ci-terraform.yml"
+CLASSIFIER = Path(__file__).resolve().parents[1] / ".github/actions/ci-scope/scope.py"
 MODULES = ["cloudflare", "oci"]
 
 
@@ -36,15 +36,14 @@ class TestTerraformChangeDetection(unittest.TestCase):
             git("commit", "-qm", "move")
             self.assertEqual(git("diff", "--name-status", f"{base}...HEAD"), f"R100\t{source}\t{destination}")
 
-            content = WORKFLOW.read_text(encoding="utf-8")
-            step = content.split("        id: detect\n", 1)[1]
-            run_block = step.split("run: |\n", 1)[1].split("\n          PY", 1)[0] + "\n          PY\n"
             output = directory / "output"
             subprocess.run(
-                ["bash", "-c", textwrap.dedent(run_block)],
+                [sys.executable, "-I", str(CLASSIFIER)],
                 cwd=directory,
                 env=env | {
                     "ALL_MODULES": json.dumps(MODULES),
+                    "CODEQL_LANGUAGES": "[]",
+                    "RUN_CHECKS_ON_DOCS": "false",
                     "BASE_SHA": base,
                     "EVENT_NAME": "pull_request",
                     "GITHUB_OUTPUT": str(output),

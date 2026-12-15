@@ -3,16 +3,21 @@ name: Reusable advisories
 on:
   workflow_call:
     inputs:
+      inventory:
+        description: Include a full source license inventory.
+        type: boolean
+        default: true
       bandit:
         description: Check tracked Python source files for high-severity issues.
         type: boolean
         default: true
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   secrets:
+    permissions:
+      contents: read
     name: Exposed credentials (advisory)
     if: vars.NATIVE_SECRET_SCANNING != 'true'
     runs-on: ubuntu-24.04
@@ -61,6 +66,8 @@ jobs:
           fi
 
   python:
+    permissions:
+      contents: read
     name: Python security (advisory)
     if: inputs.bandit
     runs-on: ubuntu-24.04
@@ -122,6 +129,9 @@ jobs:
           fi
 
   license-report:
+    permissions:
+      contents: read
+    if: inputs.inventory
     name: License inventory (advisory)
     runs-on: ubuntu-24.04
     timeout-minutes: 8

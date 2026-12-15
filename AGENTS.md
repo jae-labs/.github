@@ -91,3 +91,9 @@ Use this section only when modifying `jae-labs/.github` itself.
 ```bash
 make ci
 ```
+
+### CI routing
+
+- Use the pinned `.github/actions/ci-scope` action after full-history checkout. Validate selected outputs before scheduling checks. Exercise additions, deletions, renames, nested documentation, mixed inputs and manual runs in the routing tests.
+- Keep one consumer job named `CI Gate`. Shared workflows validate their own dependencies in `Stack Checks` and `Security Checks`. A skipped check is valid only when explicitly selected by the plan.
+- Keep JobPulse orchestration in `repo-jobpulse-ci.yml`. Update the shared contracts and consumer documentation together when changing job ownership or selection.

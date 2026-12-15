@@ -16,51 +16,37 @@ on:
         type: string
         default: '["actions", "python"]'
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 jobs:
   changes:
     name: Detect changes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       code: ${{ steps.detect.outputs.code }}
+      integration: ${{ steps.detect.outputs.integration }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Classify changed files
-        id: detect
+      - id: detect
+        uses: jae-labs/.github/.github/actions/ci-scope@6635ed14bbdd8889792b69742c823f178810ceb2
+      - name: Validate mandatory decisions
         shell: bash
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PLAN_CODE: ${{ steps.detect.outputs.code }}
+          PLAN_INTEGRATION: ${{ steps.detect.outputs.integration }}
         run: |
-          set -euo pipefail
-          if [[ "$EVENT_NAME" != 'pull_request' ]] || [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo 'code=true' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          python3 - "$BASE_SHA" >> "$GITHUB_OUTPUT" <<'PY'
-          import re, subprocess, sys
-          base = sys.argv[1]
-          files = [f for f in subprocess.check_output(
-              ["git", "diff", "--name-only", f"{base}...HEAD"], text=True
-          ).splitlines() if f]
-          docs_meta = re.compile(
-              r"^(README\.md|AGENTS\.md|CHANGELOG\.md|CONTRIBUTING\.md|CODE_OF_CONDUCT\.md|"
-              r"SECURITY\.md|CODEOWNERS|LICENSE|\.gitignore|\.markdownlint-cli2\.yaml|"
-              r"lefthook\.yml|\.lefthook\.yml|codecov\.yml|docs/.*|.*\.md)$"
-          )
-          code = (len(files) == 0) or any(not docs_meta.match(f) for f in files)
-          print(f"code={'true' if code else 'false'}")
-          PY
+          [[ "$PLAN_CODE" =~ ^(true|false)$ ]]
+          [[ "$PLAN_INTEGRATION" =~ ^(true|false)$ ]]
 
   checks:
+    permissions:
+      contents: read
     name: Tests & Lint
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
@@ -133,9 +119,11 @@ jobs:
         run: ruff check .
 
   hassfest:
+    permissions:
+      contents: read
     name: Hassfest
     needs: [changes]
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -146,9 +134,11 @@ jobs:
         uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235
 
   hacs:
+    permissions:
+      contents: read
     name: HACS
     needs: [changes]
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -159,6 +149,9 @@ jobs:
           comment: "false"
 
   security:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Security
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/reusable-ci-security.yml
@@ -167,7 +160,7 @@ jobs:
       codeql-languages: ${{ inputs.codeql-languages }}
 
   ci-gate:
-    name: CI Gate
+    name: Stack Checks
     if: ${{ always() }}
     needs: [changes, checks, hassfest, hacs, security]
     runs-on: ubuntu-24.04
@@ -181,8 +174,8 @@ jobs:
             {
               "changes": "success",
               "checks": "${{ needs.changes.outputs.code == 'true' && 'success' || 'skipped' }}",
-              "hassfest": "${{ needs.changes.outputs.code == 'true' && 'success' || 'skipped' }}",
-              "hacs": "${{ needs.changes.outputs.code == 'true' && 'success' || 'skipped' }}",
+              "hassfest": "${{ needs.changes.outputs.integration == 'true' && 'success' || 'skipped' }}",
+              "hacs": "${{ needs.changes.outputs.integration == 'true' && 'success' || 'skipped' }}",
               "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
             }
           actual: >-

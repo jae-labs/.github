@@ -3,10 +3,10 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
-import textwrap
+import sys
 import unittest
 
-WORKFLOW = Path(__file__).resolve().parents[1] / '.github/workflows/reusable-ci-python.yml'
+CLASSIFIER = Path(__file__).resolve().parents[1] / ".github/actions/ci-scope/scope.py"
 
 
 class TestPythonCIChangeDetection(unittest.TestCase):
@@ -14,8 +14,6 @@ class TestPythonCIChangeDetection(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.directory = Path(directory.name)
-        source = WORKFLOW.read_text(encoding='utf-8')
-        self.script = textwrap.dedent(source.split('id: detect\n', 1)[1].split('run: |\n', 1)[1].split('\n  checks:', 1)[0])
         self.git('init', '-q')
         self.git('config', 'user.email', 'fixture@example.invalid')
         self.git('config', 'user.name', 'Fixture')
@@ -35,11 +33,11 @@ class TestPythonCIChangeDetection(unittest.TestCase):
     def classify(self, opt_in=False, event='pull_request'):
         output = self.directory / 'output'
         output.unlink(missing_ok=True)
-        subprocess.run(['bash', '-c', self.script], cwd=self.directory, check=True, env={
-            **os.environ, 'GITHUB_OUTPUT': str(output), 'BASE_SHA': self.base,
+        subprocess.run([sys.executable, '-I', str(CLASSIFIER)], cwd=self.directory, check=True, env={
+            **os.environ, 'CODEQL_LANGUAGES': '[]', 'ALL_MODULES': '[]', 'GITHUB_OUTPUT': str(output), 'BASE_SHA': self.base,
             'EVENT_NAME': event, 'RUN_CHECKS_ON_DOCS': str(opt_in).lower(),
         })
-        return output.read_text(encoding='utf-8').strip()
+        return output.read_text(encoding='utf-8').splitlines()[0]
 
     def test_markdown_only_changes_preserve_default_skip_but_opt_in_runs_checks(self):
         self.change('skills/example/SKILL.md')
@@ -55,3 +53,15 @@ class TestPythonCIChangeDetection(unittest.TestCase):
         self.assertEqual(self.classify(), 'code=true')
         self.change('README.md')
         self.assertEqual(self.classify(event='workflow_dispatch'), 'code=true')
+
+    def test_deleted_source_and_newline_rename(self):
+        self.change('src/old\npath.py')
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.git('mv', 'src/old\npath.py', 'README.md')
+        self.git('commit', '-qm', 'rename')
+        self.assertEqual(self.classify(), 'code=true')
+        self.change('src/another.py')
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.git('rm', 'src/another.py')
+        self.git('commit', '-qm', 'delete')
+        self.assertEqual(self.classify(), 'code=true')

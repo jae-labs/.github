@@ -3,6 +3,10 @@ name: CI / Terraform
 on:
   workflow_call:
     inputs:
+      worker-tests:
+        description: Run the consumer's offline Worker test target.
+        type: boolean
+        default: false
       modules:
         description: JSON array of Terraform root module directories to validate.
         type: string
@@ -16,64 +20,45 @@ on:
         type: string
         default: '["actions", "javascript", "python"]'
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 jobs:
   changes:
-    name: Detect Terraform changes
+    name: Detect changes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       tf: ${{ steps.detect.outputs.tf }}
       modules: ${{ steps.detect.outputs.modules }}
       run_validate: ${{ steps.detect.outputs.run_validate }}
+      worker: ${{ steps.detect.outputs.worker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Classify changed Terraform modules
-        id: detect
+      - id: detect
+        uses: jae-labs/.github/.github/actions/ci-scope@6635ed14bbdd8889792b69742c823f178810ceb2
+        with:
+          modules: ${{ inputs.modules }}
+      - name: Validate mandatory decisions
         shell: bash
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          ALL_MODULES: ${{ inputs.modules }}
+          PLAN_TF: ${{ steps.detect.outputs.tf }}
+          PLAN_MODULES: ${{ steps.detect.outputs.modules }}
+          PLAN_RUN_VALIDATE: ${{ steps.detect.outputs.run_validate }}
+          PLAN_WORKER: ${{ steps.detect.outputs.worker }}
         run: |
-          set -euo pipefail
-          python3 - "$EVENT_NAME" "$BASE_SHA" "$ALL_MODULES" >> "$GITHUB_OUTPUT" <<'PY'
-          import json, re, subprocess, sys
-          event_name, base_sha, raw_mods = sys.argv[1], sys.argv[2], sys.argv[3]
-          all_mods = json.loads(raw_mods)
-
-          if event_name != "pull_request" or not re.fullmatch(r"[0-9a-f]{40}", base_sha):
-              print("tf=true")
-              print(f"modules={json.dumps(all_mods)}")
-              print(f"run_validate={'true' if all_mods else 'false'}")
-              sys.exit(0)
-
-          files = [f for f in subprocess.check_output(
-              ["git", "diff", "--name-only", "--no-renames", f"{base_sha}...HEAD"], text=True
-          ).splitlines() if f]
-
-          shared_tf = re.compile(r"^(\.terraform-version|\.tflint\.hcl|Makefile|\.github/workflows/ci\.yml|scripts/.*)$")
-          if not files or any(shared_tf.match(f) for f in files):
-              print("tf=true")
-              print(f"modules={json.dumps(all_mods)}")
-              print(f"run_validate={'true' if all_mods else 'false'}")
-              sys.exit(0)
-
-          changed_mods = [m for m in all_mods if any(f == m or f.startswith(f"{m}/") for f in files)]
-          any_tf = bool(changed_mods) or any(f.endswith((".tf", ".tfvars", ".tfvars.json", ".hcl")) for f in files)
-          print(f"tf={'true' if any_tf else 'false'}")
-          print(f"modules={json.dumps(changed_mods)}")
-          print(f"run_validate={'true' if changed_mods else 'false'}")
-          PY
+          [[ "$PLAN_TF" =~ ^(true|false)$ ]]
+          jq -e 'type == "array"' <<< "$PLAN_MODULES" > /dev/null
+          [[ "$PLAN_RUN_VALIDATE" =~ ^(true|false)$ ]]
+          [[ "$PLAN_WORKER" =~ ^(true|false)$ ]]
 
   tf-fmt:
+    permissions:
+      contents: read
     name: Terraform Format
     needs: [changes]
     if: needs.changes.outputs.tf == 'true'
@@ -100,6 +85,8 @@ jobs:
         run: make "$MAKE_TARGET"
 
   tf-tflint:
+    permissions:
+      contents: read
     name: Terraform Lint
     needs: [changes]
     if: needs.changes.outputs.tf == 'true'
@@ -117,6 +104,8 @@ jobs:
         run: tflint --recursive --config="$GITHUB_WORKSPACE/.tflint.hcl"
 
   tf-validate:
+    permissions:
+      contents: read
     name: Terraform Validate (${{ matrix.module }})
     needs: [changes]
     if: needs.changes.outputs.run_validate == 'true'
@@ -157,6 +146,8 @@ jobs:
           terraform validate
 
   tf-misconfig:
+    permissions:
+      contents: read
     name: Terraform misconfiguration report
     needs: [changes]
     if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.tf == 'true' }}
@@ -173,7 +164,30 @@ jobs:
         shell: bash
         run: trivy config --exit-code 0 --severity HIGH,CRITICAL .
 
+  worker-tests:
+    needs: [changes]
+    if: inputs.worker-tests && needs.changes.outputs.worker == 'true'
+    name: Media Worker tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+
+      - name: Run offline Worker tests
+        run: make test-worker
+
   security:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Security
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/reusable-ci-security.yml
@@ -181,9 +195,9 @@ jobs:
       codeql-languages: ${{ inputs.codeql-languages }}
 
   ci-gate:
-    name: CI Gate
+    name: Stack Checks
     if: ${{ always() }}
-    needs: [changes, tf-fmt, tf-tflint, tf-validate, tf-misconfig, security]
+    needs: [changes, tf-fmt, tf-tflint, tf-validate, tf-misconfig, worker-tests, security]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -198,6 +212,7 @@ jobs:
               "tf-tflint": "${{ needs.changes.outputs.tf == 'true' && 'success' || 'skipped' }}",
               "tf-validate": "${{ needs.changes.outputs.run_validate == 'true' && 'success' || 'skipped' }}",
               "tf-misconfig": "${{ github.event_name == 'pull_request' && needs.changes.outputs.tf == 'true' && 'success' || 'skipped' }}",
+              "worker-tests": "${{ inputs.worker-tests && needs.changes.outputs.worker == 'true' && 'success' || 'skipped' }}",
               "security": "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
             }
           actual: >-
@@ -207,5 +222,6 @@ jobs:
               "tf-tflint": "${{ needs.tf-tflint.result }}",
               "tf-validate": "${{ needs.tf-validate.result }}",
               "tf-misconfig": "${{ needs.tf-misconfig.result }}",
+              "worker-tests": "${{ needs.worker-tests.result }}",
               "security": "${{ needs.security.result }}"
             }
