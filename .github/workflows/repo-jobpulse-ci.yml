@@ -29,7 +29,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: detect
-        uses: jae-labs/.github/.github/actions/ci-scope@6635ed14bbdd8889792b69742c823f178810ceb2
+        uses: jae-labs/.github/.github/actions/ci-scope@e95e45ddf201e98ccb4c70814dc6dcb98af9aa39
       - name: Validate mandatory decisions
         shell: bash
         env:

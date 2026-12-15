@@ -45,7 +45,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: detect
-        uses: jae-labs/.github/.github/actions/ci-scope@6635ed14bbdd8889792b69742c823f178810ceb2
+        uses: jae-labs/.github/.github/actions/ci-scope@e95e45ddf201e98ccb4c70814dc6dcb98af9aa39
         with:
           languages: ${{ inputs.codeql-languages }}
       - name: Validate mandatory decisions
@@ -157,7 +157,7 @@ jobs:
     permissions: {}
     steps:
       - name: Require all security checks to succeed
-        uses: jae-labs/.github/.github/actions/ci-gate-results@f5d1204365b9dbd6932e6a1943ac69ee91e8cf23
+        uses: jae-labs/.github/.github/actions/ci-gate-results@b9550c89f28d5592fb81c81a12dbd2d5527b002c
         with:
           expected: >-
             {
