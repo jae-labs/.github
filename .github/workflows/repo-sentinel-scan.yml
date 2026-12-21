@@ -32,7 +32,7 @@ jobs:
         if: steps.targets.outputs.has_targets == 'true'
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
         with:
-          version: v0.76.2
+          version: v0.77.0
           cache: 'false'
       - name: Prefetch shared scanner databases and rules
         if: steps.targets.outputs.has_targets == 'true'
@@ -95,11 +95,12 @@ jobs:
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
         with:
-          version: v0.76.2
+          version: v0.77.0
           cache: 'false'
       - name: Scan dependencies and configuration
         id: trivy
         env:
+          TARGET_REPO: ${{ matrix.target.repo }}
           SKIP_DIRS: ${{ toJSON(matrix.target.skip_dirs) }}
         shell: bash
         run: |
@@ -111,6 +112,26 @@ jobs:
           while IFS= read -r dir; do
             [[ -n "$dir" ]] && args+=(--skip-dirs "target/$dir")
           done < <(python3 -c 'import json, os; print("\n".join(json.loads(os.environ.get("SKIP_DIRS") or "[]")))')
+          skip_known_file() {
+            local file="$1" digest="$2"
+            if [[ -f "$file" && ! -L "$file" && "$(realpath -- "$file")" == "$PWD/$file" ]] &&
+              printf '%s  %s\n' "$digest" "$file" | sha256sum --check --status; then
+              args+=(--skip-files "$file")
+              printf 'Trivy source skip (verified non-build input): %s\n' "$file"
+            fi
+          }
+          case "$TARGET_REPO" in
+            home-assistant/supervisor)
+              for fixture in example example_image ssh; do
+                skip_known_file "target/tests/fixtures/apps/local/$fixture/Dockerfile.aarch64" \
+                  e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+              done
+              ;;
+            hassio-addons/app-ssh)
+              skip_known_file target/ssh/rootfs/usr/share/nano/Dockerfile.nanorc \
+                8e7d47ea912ef00ebfe055c474e54ca9cd870ee0c913eab2005390f2ae677ceb
+              ;;
+          esac
           scan_exit=0
           trivy fs "${args[@]}" target 2>scan.log || scan_exit=$?
           cat scan.log
@@ -138,7 +159,7 @@ jobs:
       - name: Install Python scanners
         id: semgrep_install
         if: ${{ always() && steps.clone.outcome == 'success' }}
-        run: uv pip install --system 'semgrep==1.185.0' 'bandit==1.9.4' --group runtime
+        run: uv pip install --system 'semgrep==1.190.0' 'bandit==1.9.4' --group runtime
       - name: Scan source code with Semgrep
         id: semgrep
         if: ${{ always() && steps.clone.outcome == 'success' && steps.semgrep_install.outcome == 'success' }}
