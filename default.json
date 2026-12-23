@@ -5,10 +5,6 @@
     "helpers:pinGitHubActionDigests"
   ],
   "timezone": "Europe/Dublin",
-  "schedule": [
-    "before 6am"
-  ],
-  "minimumReleaseAge": "3 days",
   "prConcurrentLimit": 5,
   "assignees": [
     "luiz1361"
@@ -26,7 +22,6 @@
       "dependencies",
       "security"
     ],
-    "minimumReleaseAge": null,
     "automerge": false
   },
   "packageRules": [
