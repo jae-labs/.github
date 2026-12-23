@@ -39,5 +39,5 @@ To help us reproduce and resolve the issue quickly, please include:
 Repositories in the `jae-labs` organization use:
 
 - **GitHub Secret Scanning & Push Protection** alongside local `gitleaks` hooks to prevent credential leaks.
-- **Dependabot Alerts, Security Updates, and daily version updates** (with a 3-day cooldown on non-security updates; security updates are raised immediately).
+- **GitHub Dependabot Alerts and Renovate** for vulnerability alerting and automated dependency and security update pull requests.
 - **Automated CI checks** and branch protection on `main`.
