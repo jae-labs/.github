@@ -40,7 +40,7 @@ jobs:
       - name: Install pinned Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
         with:
-          version: v0.76.2
+          version: v0.77.0
           cache: 'false'
 
       - name: Scan tracked checkout without publishing secret material
@@ -90,7 +90,7 @@ jobs:
       - name: Set up Python 3.14 for Bandit
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          python-version: "3.14"
+          python-version: "3.15"
 
       - name: Audit Python code with Bandit
         shell: bash
