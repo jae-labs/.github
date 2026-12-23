@@ -96,7 +96,8 @@
       "matchPackageNames": [
         "jae-labs/.github"
       ],
-      "groupName": "shared-workflows"
+      "groupName": "shared-workflows",
+      "pinDigests": false
     },
     {
       "matchUpdateTypes": [
