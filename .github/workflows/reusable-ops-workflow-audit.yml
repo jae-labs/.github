@@ -33,7 +33,6 @@ jobs:
             "$archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" \
-            -ignore '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$' \
             -ignore '^label "ubuntu-26\.04(-arm)?" is unknown\.'
 
   audit:
