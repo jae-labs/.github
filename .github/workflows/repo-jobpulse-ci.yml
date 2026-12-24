@@ -191,7 +191,7 @@ jobs:
             echo 'No changed Markdown files to lint.'
             exit 0
           fi
-          npx --yes --package markdownlint-cli2@0.18.1 -- markdownlint-cli2 --no-globs -- "${files[@]}"
+          npx --yes --package markdownlint-cli2@0.25.0 -- markdownlint-cli2 --no-globs -- "${files[@]}"
 
       - name: Set up pnpm for documentation validation
         if: needs.changes.outputs.docs == 'true' && needs.changes.outputs.frontend != 'true'
