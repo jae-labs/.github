@@ -9,7 +9,6 @@ jobs:
   publish-coverage:
     name: Publish coverage badge
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
-    continue-on-error: true
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
