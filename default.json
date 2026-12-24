@@ -92,7 +92,8 @@
         "jae-labs/.github"
       ],
       "groupName": "shared-workflows",
-      "pinDigests": false
+      "pinDigests": true,
+      "automerge": true
     },
     {
       "matchUpdateTypes": [
