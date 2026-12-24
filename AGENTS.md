@@ -10,7 +10,7 @@ Shared engineering standards for all `jae-labs` repositories, synced from `jae-l
 ### Engineering Principles
 
 - **Priority order**: `Safety > Correctness > Maintainability > Speed`.
-- **Reusability**: Centralize shared CI/CD, security, governance, and telemetry in `jae-labs/.github` (`@main`); keep consumer repos thin and declarative.
+- **Reusability**: Centralize shared CI/CD, security, governance, and telemetry in `jae-labs/.github` (`@<sha> # main`, updated by Renovate); keep consumer repos thin and declarative.
 - **Predictability**: Pin toolchains, lockfiles, and third-party action commit SHAs; fail closed on missing checks or ambiguous inputs.
 - **Consistency**: Follow shared repo layout, naming, testing, release, and validation conventions across all ecosystems.
 - **Idempotency**: Scripts, hooks, builds, and CI jobs must be safe to re-run without unintended side effects.
@@ -56,7 +56,7 @@ Apply these defaults to new code and tests while preserving platform- or API-req
 - **Semantic versioning**: Tag releases as `vMAJOR.MINOR.PATCH` (`v0.0.1` initial default). Treat `0.x` minor bumps as potentially breaking; `>= 1.0` follows strict SemVer.
 - **Toolchains & lockfiles**: Use each repository's pinned runtime files (`.nvmrc`, `.python-version`, `go.mod`, `.terraform-version`, `packageManager`) and locked installs (`uv sync --locked` / `uv run --locked`, `pnpm install --frozen-lockfile`, `npm ci`); commit lockfile updates (`uv.lock`, `pnpm-lock.yaml`, `package-lock.json`, `.terraform.lock.hcl`) whenever dependencies change.
 - **Stable dependencies**: Keep direct dependencies stable, including dev and optional dependencies. The required `stable-releases` check reports but does not block new betas proven to be transitive by a supported dependency format. It still blocks other new prereleases and betas whose directness cannot be established.
-- **Renovate policy**: Standardize on `.github/renovate.json` extending the org preset (`jae-labs/.github/default.json`) with unscheduled updates, grouped `minor-and-patch` PRs (`prConcurrentLimit: 5`), and SHA-pinned GitHub Actions. Native platform squash auto-merge applies only to `>= 1.0` minor/patch and `0.x` patch updates; majors, `0.x` minors, and security PRs require manual review. Native GitHub Dependabot Alerts remain enabled while Renovate opens security PRs (`dependabot_security_updates = false`). Agents must not manually merge or enable auto-merge on Renovate PRs without approval.
+- **Renovate policy**: Standardize on `.github/renovate.json` extending the org preset (`jae-labs/.github/default.json`) with unscheduled updates, grouped `minor-and-patch` PRs (`prConcurrentLimit: 5`), and SHA-pinned GitHub Actions. Native platform squash auto-merge applies to `>= 1.0` minor/patch updates, `0.x` patch updates, and `shared-workflows` digest updates (`jae-labs/.github` `@<sha> # main`) once consumer CI passes; majors, `0.x` minors, and security PRs require manual review. Native GitHub Dependabot Alerts remain enabled while Renovate opens security PRs (`dependabot_security_updates = false`). Agents must not manually merge or enable auto-merge on Renovate PRs without approval.
 - **Releases**: Cut releases exclusively through repository release workflows (never ad-hoc local tags or manual uploads).
 
 ### Security, CI & Observability
@@ -84,7 +84,7 @@ Use this section only when modifying `jae-labs/.github` itself.
 - **Org standards sync**: Everything between `<!-- jae-labs:org-standards:begin -->` and `<!-- jae-labs:org-standards:end -->` is synced to all non-archived `jae-labs` consumer repositories by `.github/workflows/sync-agents.yml` and `.github/scripts/sync_agents.py`. Keep `.github`-only guidance below `<!-- jae-labs:org-standards:end -->`.
 - **Workflow naming**: Root workflows (`ci.yml`, etc.) run on `.github`; `reusable-{ci,cd,ops}-*.yml` are org-wide reusable workflows; `repo-<repo>-*.yml` are centrally hosted repo-specific workflows.
 - **Composite actions (`.github/actions/`)**: Add actions only for logic shared across workflows or needed without checking out `.github` (`ci-gate-results`, `codeql-delta`, `stable-releases`, `link-checks`, `publish-telemetry`).
-- **Workflow authoring rules**: Include `--retry 3` on network downloads, test `@main` backwards compatibility (or migrate callers in a 2-wave PR), and verify zero callers before deleting a workflow.
+- **Workflow authoring rules**: Include `--retry 3` on network downloads, preserve backwards compatibility for SHA-pinned callers (or migrate callers in a 2-wave PR), and verify zero callers before deleting a workflow.
 - **Governance constraints**: Keep org community health files free of secrets, private emails, or repo-specific details; ask before editing `SECURITY.md`, `CODEOWNERS`, or license terms.
 - **Local validation commands**:
 
