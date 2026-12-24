@@ -11,7 +11,6 @@ ci: lint test ## Run workflow linting and test suites.
 
 lint: ## Run actionlint and YAML syntax checks.
 	"$(ACTIONLINT)" \
-		-ignore '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$$' \
 		-ignore '^label "ubuntu-26\.04(-arm)?" is unknown\.'
 	ruby -r yaml -e 'ARGV.each { |f| YAML.parse_file(f) }' .github/*.yml .github/ISSUE_TEMPLATE/*.yml
 

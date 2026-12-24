@@ -14,7 +14,7 @@ NANO = 'target/ssh/rootfs/usr/share/nano/Dockerfile.nanorc'
 
 class TrivySelectionTest(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         for path in [*FIXTURES, NANO]:
             file = self.root / path
             file.parent.mkdir(parents=True, exist_ok=True)
@@ -23,7 +23,18 @@ class TrivySelectionTest(unittest.TestCase):
     def selection(self, repo):
         block = WORKFLOW.read_text().split('- name: Scan dependencies and configuration', 1)[1]
         script = textwrap.dedent(block.split('run: |', 1)[1].split('      - name:', 1)[0])
-        capture = """trivy() { printf '%s\\n' "$@" > arguments; }"""
+        capture = (
+            "trivy() { printf '%s\\n' \"$@\" > arguments; }\n"
+            "sha256sum() {\n"
+            "  if [[ \"$*\" == *\"--check\"* ]]; then\n"
+            "    python3 -c 'import hashlib, sys; "
+            "rows = [l.rstrip(\"\\n\").split(\"  \", 1) for l in sys.stdin]; "
+            "sys.exit(0 if all(hashlib.sha256(open(p, \"rb\").read()).hexdigest() == d for d, p in rows) else 1)'\n"
+            "  else\n"
+            "    command sha256sum \"$@\"\n"
+            "  fi\n"
+            "}"
+        )
         subprocess.run(
             ['bash', '-c', capture + '\n' + script],
             cwd=self.root, env=dict(os.environ, TARGET_REPO=repo, SKIP_DIRS='[]'), check=True, capture_output=True,
