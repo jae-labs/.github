@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 30
     if: github.actor != 'github-actions[bot]'
     name: Build ${{ matrix.os }}/${{ matrix.arch }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
       HONEYCOMB_ENABLED: ${{ secrets.HONEYCOMB_API_KEY != '' }}
     strategy:

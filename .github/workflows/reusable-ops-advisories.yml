@@ -28,7 +28,7 @@ jobs:
       contents: read
     name: Exposed credentials (advisory)
     if: vars.NATIVE_SECRET_SCANNING != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
 
@@ -78,7 +78,7 @@ jobs:
       contents: read
     name: Python security (advisory)
     if: inputs.bandit
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
 
@@ -141,7 +141,7 @@ jobs:
       contents: read
     name: Go security (advisory)
     if: inputs.govulncheck
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     env:
       GOTOOLCHAIN: local
@@ -222,7 +222,7 @@ jobs:
       contents: read
     if: inputs.inventory
     name: License inventory (advisory)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 8
     steps:
 

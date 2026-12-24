@@ -39,7 +39,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.workflow_ref == 'jae-labs/flashcards/.github/workflows/release.yml@refs/heads/main' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run))
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: build
     permissions:
       contents: read
@@ -88,7 +88,7 @@ jobs:
   release:
     timeout-minutes: 30
     name: Create Release
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
     env:
@@ -155,7 +155,7 @@ jobs:
   update-homebrew:
     timeout-minutes: 10
     name: Update Homebrew Tap
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     env:
