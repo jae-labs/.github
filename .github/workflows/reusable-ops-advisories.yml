@@ -194,7 +194,7 @@ jobs:
           set -euo pipefail
           mods_file=$(mktemp "$RUNNER_TEMP/go-mods.XXXXXX")
           trap 'rm -f -- "$mods_file"' EXIT
-          GOBIN="$RUNNER_TEMP" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          GOBIN="$RUNNER_TEMP" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           git ls-files -z -- ':(glob)**/go.mod' > "$mods_file"
           findings=0
           scanned=0

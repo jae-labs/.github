@@ -54,7 +54,7 @@ jobs:
             echo 'No changed Markdown files to lint.'
             exit 0
           fi
-          npx --yes --package markdownlint-cli2@0.18.1 -- markdownlint-cli2 --no-globs -- "${files[@]}"
+          npx --yes --package markdownlint-cli2@0.25.0 -- markdownlint-cli2 --no-globs -- "${files[@]}"
 
   docs-links:
     name: Documentation links
