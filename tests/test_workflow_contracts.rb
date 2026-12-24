@@ -151,3 +151,17 @@ Dir.glob(File.join(WORKFLOWS_DIR, '*.yml')).each do |path|
     abort "#{name} / #{id}: missing timeout" unless job.key?('timeout-minutes')
   end
 end
+
+target_ref = system('git', 'rev-parse', '--verify', '--quiet', 'origin/main', out: File::NULL, err: File::NULL) ? 'origin/main' : 'HEAD'
+action_pin_re = %r{uses:\s*jae-labs/\.github/\.github/actions/([a-z0-9-]+)@([0-9a-f]{40})}
+Dir.glob(File.join(WORKFLOWS_DIR, '*.yml')).sort.each do |path|
+  name = File.basename(path)
+  File.read(path).scan(action_pin_re) do |action, sha|
+    unless system('git', 'cat-file', '-e', "#{sha}^{commit}", out: File::NULL, err: File::NULL)
+      abort "#{name}: action #{action}@#{sha} is not a commit in this repository"
+    end
+    unless system('git', 'diff', '--quiet', sha, target_ref, '--', ".github/actions/#{action}")
+      abort "#{name}: action #{action}@#{sha} differs from #{target_ref}"
+    end
+  end
+end
