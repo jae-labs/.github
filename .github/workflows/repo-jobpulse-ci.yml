@@ -11,7 +11,7 @@ env:
 jobs:
   changes:
     name: Detect changes
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -161,7 +161,7 @@ jobs:
   meta-check:
     name: Repo Hygiene & Secrets
     needs: [changes]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -227,7 +227,7 @@ jobs:
     name: Lint, types and build
     needs: [changes]
     if: needs.changes.outputs.frontend == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -266,7 +266,7 @@ jobs:
     name: Unit and UI coverage
     needs: [changes]
     if: needs.changes.outputs.frontend == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -312,7 +312,7 @@ jobs:
     name: Tenant Isolation Guardrails
     needs: [changes]
     if: needs.changes.outputs.tenant == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -369,7 +369,7 @@ jobs:
     name: Migration Upgrade Rehearsal
     needs: [changes]
     if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.migrations == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -400,7 +400,7 @@ jobs:
     name: Scraper Quality & Tests
     needs: [changes]
     if: needs.changes.outputs.scraper == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -478,7 +478,7 @@ jobs:
     name: Stack Checks
     if: ${{ always() }}
     needs: [changes, meta-check, check, frontend-tests, tenant-isolation, migration-rehearsal, scraper-check, security, browser-tests]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
     steps:

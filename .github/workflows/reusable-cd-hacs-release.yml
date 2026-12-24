@@ -21,7 +21,7 @@ jobs:
   release:
     timeout-minutes: 30
     if: github.actor != 'github-actions[bot]'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       id-token: write

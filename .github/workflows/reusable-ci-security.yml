@@ -37,7 +37,7 @@ permissions: {}
 jobs:
   changes:
     name: Detect changes
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -229,7 +229,7 @@ jobs:
       fail-fast: false
       matrix:
         language: ${{ fromJSON(needs.changes.outputs.codeql_languages) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: ${{ inputs.codeql-timeout-minutes }}
     permissions:
       contents: read
@@ -244,7 +244,7 @@ jobs:
     name: Stable releases
     needs: [changes]
     if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.dependencies == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -263,7 +263,7 @@ jobs:
     name: Dependency review
     needs: [changes]
     if: ${{ inputs.dependency-review && github.event_name == 'pull_request' && needs.changes.outputs.dependencies == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -280,7 +280,7 @@ jobs:
     name: Security Checks
     if: ${{ always() }}
     needs: [changes, security-delta, pr-advisories, workflow-audit, codeql-delta, stable-releases, dependency-review]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
     steps:
