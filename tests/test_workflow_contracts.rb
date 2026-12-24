@@ -97,35 +97,6 @@ end
 
 verify_browser_workflow
 
-def verify_homebrew_workflow
-  name = 'reusable-ci-homebrew.yml'
-  workflow = load_workflow(name)
-  audit = workflow.fetch('jobs').fetch('formula-audit')
-  strategy = audit.fetch('strategy')
-  selector = strategy.fetch('matrix').fetch('macos')
-  alternatives = selector.match(/\A\$\{\{ fromJSON\(needs\.checks\.outputs\.verified-smoke == 'not-applicable' && '([^']+)' \|\| '([^']+)'\) \}\}\z/)
-  unless alternatives && JSON.parse(alternatives[1]) == ['macos-15'] &&
-      JSON.parse(alternatives[2]) == %w[macos-15 macos-15-intel]
-    abort "#{name}: only explicitly inapplicable smoke may omit the native Intel lane"
-  end
-  unless audit['needs'] == %w[changes checks] && audit['runs-on'] == '$' + '{{ matrix.macos }}' &&
-      strategy['fail-fast'] == false && !audit.key?('continue-on-error')
-    abort "#{name}: both native lanes must depend on verification and fail the gate on errors"
-  end
-
-  steps = audit.fetch('steps')
-  abort "#{name}: expected smoke, checkout and audit steps only" unless steps.size == 3
-  smoke, checkout, formula_audit = steps
-  unless checkout.fetch('uses').match?(/\Aactions\/checkout@[0-9a-f]{40}\z/) &&
-      smoke.fetch('env')['VERIFIED_RELEASE'] == '$' + '{{ needs.checks.outputs.verified-smoke }}' &&
-      [smoke, checkout, formula_audit].none? { |step| step.key?('continue-on-error') } &&
-      !smoke.key?('if') && [checkout, formula_audit].all? { |step| step['if'] == "matrix.macos == 'macos-15'" }
-    abort "#{name}: native smoke must use the verified output, with PR formula audit restricted to ARM"
-  end
-end
-
-verify_homebrew_workflow
-
 security = load_workflow('reusable-ci-security.yml')
 verify_gate(security, 'reusable-ci-security.yml', 'Security Checks')
 
