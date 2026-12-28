@@ -251,7 +251,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: jae-labs/.github/.github/actions/stable-releases@ace96cf7b027071c676621a0c48f5afd752c6b33
+      - uses: jae-labs/.github/.github/actions/stable-releases@9b2247f7b5fa5c31867e9b76c0ea534fd42d0fd4
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           candidate-sha: ${{ github.sha }}

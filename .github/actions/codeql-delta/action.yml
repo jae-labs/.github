@@ -41,6 +41,11 @@ runs:
         build=()
         if [[ "$LANGUAGE" == go ]]; then build+=(--build-mode=autobuild); fi
         for side in base candidate; do
+          if [[ "$side" == base ]] && bash "$GITHUB_ACTION_PATH/empty-baseline.sh" "$GITHUB_WORKSPACE/codeql-base"; then
+            printf '%s\n' '{"version":"2.1.0","runs":[{"tool":{"driver":{"rules":[]}},"results":[]}]}' > "$scan_dir/base.sarif"
+            echo "README-only base has no CodeQL sources; comparing the full candidate against an empty baseline."
+            continue
+          fi
           if [[ "$LANGUAGE" == python ]]; then
             git -C "$GITHUB_WORKSPACE/codeql-$side" ls-files -z -- \
               '*.py' '*.pyw' '*.pyi' '*.ipynb' '*.pyx' '*.pxd' '*.pxi' > "$scan_dir/$side-python-files"
