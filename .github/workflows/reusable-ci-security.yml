@@ -234,7 +234,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: jae-labs/.github/.github/actions/codeql-delta@2851d123de41a93d93f4cc157e258602b0ba19c8
+      - uses: jae-labs/.github/.github/actions/codeql-delta@32df1c0b682e59bc7feedd2fb12d5f9477be5a7d
         with:
           language: ${{ matrix.language }}
 
@@ -251,7 +251,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: jae-labs/.github/.github/actions/stable-releases@9b2247f7b5fa5c31867e9b76c0ea534fd42d0fd4
+      - uses: jae-labs/.github/.github/actions/stable-releases@32df1c0b682e59bc7feedd2fb12d5f9477be5a7d
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           candidate-sha: ${{ github.sha }}
