@@ -391,6 +391,12 @@ def collect(repo, commit):
     return findings, pseudoversions, transitive_betas
 
 
+def games_migration_allowance(repository, base_sha):
+    if repository.lower() == "jae-labs/games" and base_sha == "aef62b0615bdc5a10fd7dd00a10ed715aeb72e15":
+        return GAMES_MIGRATION
+    return Counter()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default=".")
@@ -407,11 +413,11 @@ def main():
         print(f"Could not validate stable releases: {error}", file=sys.stderr)
         return 2
     new = candidate - base
-    if os.environ.get("GITHUB_REPOSITORY", "").lower() == "jae-labs/games":
-        allowed = new & GAMES_MIGRATION
-        for (path, name, version), occurrences in sorted(allowed.items()):
-            print(f"Allowed Games migration: {name!a} {version!a} in {path!a} ({occurrences})")
-        new -= allowed
+    allowance = games_migration_allowance(os.environ.get("GITHUB_REPOSITORY", ""), args.base)
+    allowed = new & allowance
+    for (path, name, version), occurrences in sorted(allowed.items()):
+        print(f"Allowed Games migration: {name!a} {version!a} in {path!a} ({occurrences})")
+    new -= allowed
     for (path, name, version), occurrences in sorted(new.items()):
         print(f"New prerelease: {name!a} {version!a} in {path!a} ({occurrences} new)")
     print(f"New prereleases: {new.total()}; unchanged: {(candidate & base).total()}")
