@@ -201,6 +201,21 @@ class TestComparison(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("New prereleases: 0; unchanged: 1", result.stdout)
 
+    def test_games_migration_allows_only_exact_versions_and_counts(self):
+        self.write("package.json", json.dumps({"devDependencies": {"prisma": "8.0.0-rc.36"}}))
+        candidate = self.commit()
+        allowed = self.check(candidate, repository="jae-labs/games")
+        self.assertEqual(allowed.returncode, 0, allowed.stdout)
+        self.assertIn("Allowed Games migration", allowed.stdout)
+        self.assertEqual(self.check(candidate, repository="jae-labs/other").returncode, 1)
+        self.write("package.json", json.dumps({"devDependencies": {"prisma": "8.0.0-rc.37"}}))
+        self.assertEqual(self.check(self.commit(), repository="jae-labs/games").returncode, 1)
+        lock = {"lockfileVersion": 3, "packages": {"node_modules/prisma": {"version": "8.0.0-rc.36"},
+            "node_modules/parent/node_modules/prisma": {"version": "8.0.0-rc.36"}}}
+        self.write("package.json", json.dumps({"devDependencies": {"prisma": "8.0.0-rc.36"}}))
+        self.write("package-lock.json", json.dumps(lock))
+        self.assertEqual(self.check(self.commit(), repository="jae-labs/games").returncode, 1)
+
     def test_changed_prerelease_blocks(self):
         self.write("package.json", json.dumps({"dependencies": {"old": "1.0.0-beta.2"}}))
         result = self.check(self.commit())
