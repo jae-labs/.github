@@ -1,6 +1,11 @@
-name: Deploy Games
+name: Deploy regional Prisma apps
 on:
   workflow_call:
+    inputs:
+      app_prefix:
+        description: Prisma Compute application name prefix
+        type: string
+        default: jae-tools
     secrets:
       PRISMA_SERVICE_TOKEN:
         required: false
@@ -18,17 +23,17 @@ jobs:
       matrix:
         include:
           - region: us-east-1
-            app: jae-games-us-east-1
+            suffix: -us-east-1
           - region: us-west-1
-            app: jae-games-us-west-1
+            suffix: -us-west-1
           - region: eu-west-3
-            app: jae-games-eu-west-3
+            suffix: -eu-west-3
           - region: eu-central-1
-            app: jae-games
+            suffix: ''
           - region: ap-northeast-1
-            app: jae-games-ap-northeast-1
+            suffix: -ap-northeast-1
           - region: ap-southeast-1
-            app: jae-games-ap-southeast-1
+            suffix: -ap-southeast-1
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -49,7 +54,8 @@ jobs:
         env:
           PRISMA_REGION: ${{ matrix.region }}
           PRISMA_SERVICE_TOKEN: ${{ secrets.PRISMA_SERVICE_TOKEN }}
-        run: bun run --bun prisma deploy --name ${{ matrix.app }} --yes
+          APP_NAME: ${{ format('{0}{1}', inputs.app_prefix, matrix.suffix) }}
+        run: bun run --bun prisma deploy --name "$APP_NAME" --yes
       - name: Smoke check ${{ matrix.region }}
         timeout-minutes: 3
         env:
