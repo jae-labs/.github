@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,6 +45,29 @@ test('CLI reports the baseline comparison and rejects additional findings', () =
     const increased = spawnSync(process.execPath, [cli, baseline, candidate], { encoding: 'utf8' });
     assert.equal(increased.status, 1);
     assert.match(increased.stderr, /1 new High\/Critical CodeQL finding/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('README-only base is empty while tracked workflows and source are not', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'codeql-empty-base-'));
+  const check = fileURLToPath(new URL('./empty-baseline.sh', import.meta.url));
+  const run = (...args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  try {
+    assert.equal(run('init', '-q').status, 0);
+    writeFileSync(join(dir, 'README.md'), '# Empty project');
+    assert.equal(run('add', 'README.md').status, 0);
+    assert.equal(spawnSync('bash', [check, dir]).status, 0);
+    mkdirSync(join(dir, '.github', 'workflows'), { recursive: true });
+    writeFileSync(join(dir, '.github', 'workflows', 'ci.yml'), 'name: CI');
+    assert.equal(run('add', '.github/workflows/ci.yml').status, 0);
+    assert.equal(spawnSync('bash', [check, dir]).status, 1);
+    assert.equal(run('rm', '--cached', '-q', '.github/workflows/ci.yml').status, 0);
+    writeFileSync(join(dir, 'index.js'), 'console.log(1)');
+    assert.equal(run('add', 'index.js').status, 0);
+    assert.equal(spawnSync('bash', [check, dir]).status, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
