@@ -165,3 +165,19 @@ Dir.glob(File.join(WORKFLOWS_DIR, '*.yml')).sort.each do |path|
     end
   end
 end
+
+prisma = load_workflow('reusable-cd-prisma.yml')
+config = (prisma['on'] || prisma[true]).fetch('workflow_call')
+abort 'Prisma default must preserve Tools app names' unless config.dig('inputs', 'app_prefix', 'default') == 'jae-tools'
+regions = prisma.dig('jobs', 'deploy', 'strategy', 'matrix', 'include')
+expected = %w[us-east-1 us-west-1 eu-west-3 eu-central-1 ap-northeast-1 ap-southeast-1]
+abort 'Prisma must deploy all six regions' unless regions.map { |r| r.fetch('region') } == expected
+regions.each do |region|
+  suffix = region.fetch('suffix')
+  expected_suffix = region.fetch('region') == 'eu-central-1' ? '' : "-#{region.fetch('region')}"
+  abort 'Prisma regional app name drifted' unless suffix == expected_suffix
+end
+step = prisma.dig('jobs', 'deploy', 'steps').find { |item| item['name']&.start_with?('Deploy $') }
+abort 'Prisma deploy must use the configured prefix' unless step&.dig('env', 'APP_NAME')&.include?("inputs.app_prefix") && step['run'].include?('"$APP_NAME"')
+tools_deploy = load_workflow('repo-tools-deploy.yml')
+abort 'Tools must use the shared Prisma workflow' unless tools_deploy.dig('jobs', 'deploy', 'uses') == './.github/workflows/reusable-cd-prisma.yml'
