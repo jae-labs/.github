@@ -3,7 +3,6 @@
 import argparse
 from collections import Counter
 import json
-import os
 from pathlib import PurePosixPath
 import re
 import subprocess
@@ -48,20 +47,6 @@ TOOL_FILES = {
     ".python-version": "Python",
     ".go-version": "Go",
 }
-
-
-# Exact one-time migration allowance for Snakey, copied from the Tools lockfile
-# at bb71b3c2a92227075396b3fcdc99ab71694c2bdc. Remove after upgrading.
-GAMES_MIGRATION = Counter({
-    ("package.json", "prisma", "8.0.0-rc.36"): 1,
-    ("package-lock.json", "prisma", "8.0.0-rc.36"): 1,
-    ("package-lock.json", "@alchemy.run/sigil", "0.1.0-alpha.4"): 1,
-    **{("package-lock.json", "@distilled.cloud/" + name, "1.0.0-rc.20"): 1
-       for name in ("aws", "aws4signer", "core", "prisma", "s3")},
-    **{("package-lock.json", "@prisma/" + name, "8.0.0-rc.25"): 1
-       for name in ("orm-family-sql", "orm-framework", "orm-postgres", "orm-target-postgres", "orm-toolchain")},
-    ("package-lock.json", "clipanion", "4.0.0-rc.4"): 1,
-})
 
 
 def npm_manifest(content):
@@ -391,12 +376,6 @@ def collect(repo, commit):
     return findings, pseudoversions, transitive_betas
 
 
-def games_migration_allowance(repository, base_sha):
-    if repository.lower() == "jae-labs/games" and base_sha == "aef62b0615bdc5a10fd7dd00a10ed715aeb72e15":
-        return GAMES_MIGRATION
-    return Counter()
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default=".")
@@ -413,11 +392,6 @@ def main():
         print(f"Could not validate stable releases: {error}", file=sys.stderr)
         return 2
     new = candidate - base
-    allowance = games_migration_allowance(os.environ.get("GITHUB_REPOSITORY", ""), args.base)
-    allowed = new & allowance
-    for (path, name, version), occurrences in sorted(allowed.items()):
-        print(f"Allowed Games migration: {name!a} {version!a} in {path!a} ({occurrences})")
-    new -= allowed
     for (path, name, version), occurrences in sorted(new.items()):
         print(f"New prerelease: {name!a} {version!a} in {path!a} ({occurrences} new)")
     print(f"New prereleases: {new.total()}; unchanged: {(candidate & base).total()}")

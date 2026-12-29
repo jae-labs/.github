@@ -201,17 +201,6 @@ class TestComparison(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("New prereleases: 0; unchanged: 1", result.stdout)
 
-    def test_games_migration_allows_only_exact_versions_counts_and_base(self):
-        approved = "aef62b0615bdc5a10fd7dd00a10ed715aeb72e15"
-        allowed = policy.games_migration_allowance("jae-labs/games", approved)
-        key = ("package.json", "prisma", "8.0.0-rc.36")
-        self.assertEqual(allowed[key], 1)
-        self.assertEqual((policy.Counter({key: 2}) - allowed)[key], 1)
-        self.assertFalse(policy.games_migration_allowance("jae-labs/other", approved))
-        self.assertFalse(policy.games_migration_allowance("jae-labs/games", self.base))
-        self.write("package.json", json.dumps({"devDependencies": {"prisma": "8.0.0-rc.36"}}))
-        self.assertEqual(self.check(self.commit(), repository="jae-labs/games").returncode, 1)
-
     def test_changed_prerelease_blocks(self):
         self.write("package.json", json.dumps({"dependencies": {"old": "1.0.0-beta.2"}}))
         result = self.check(self.commit())
