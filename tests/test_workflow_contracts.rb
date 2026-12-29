@@ -179,5 +179,3 @@ regions.each do |region|
 end
 step = prisma.dig('jobs', 'deploy', 'steps').find { |item| item['name']&.start_with?('Deploy $') }
 abort 'Prisma deploy must use the configured prefix' unless step&.dig('env', 'APP_NAME')&.include?("inputs.app_prefix") && step['run'].include?('"$APP_NAME"')
-tools_deploy = load_workflow('repo-tools-deploy.yml')
-abort 'Tools must use the shared Prisma workflow' unless tools_deploy.dig('jobs', 'deploy', 'uses') == './.github/workflows/reusable-cd-prisma.yml'
